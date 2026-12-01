@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [9.16.0](https://github.com/panva/node-oidc-provider/compare/v9.15.1...v9.16.0) (2026-12-01)
+
+### Features
+
+* recheck grant scopes during introspection ([8579004](https://github.com/panva/node-oidc-provider/commit/857900410da8eebec078bfce1c2f03ae22f0a441))
+
+### Fixes
+
+* enforce granted scopes in oidc authorization ([16a808e](https://github.com/panva/node-oidc-provider/commit/16a808e2111c1d4a2aac553e0e4d8db558c18354))
+* enforce resource authorization before rotation ([e043f00](https://github.com/panva/node-oidc-provider/commit/e043f00ad4a96a7feec9d67c9db1dcea71422ae4))
+* honor claim rejections in oidc responses ([f084637](https://github.com/panva/node-oidc-provider/commit/f0846376de559bf588a980cbaadf7dad3839d098))
+* honor rejected scopes at credential issuance ([7b13013](https://github.com/panva/node-oidc-provider/commit/7b1301344e3be8e237049b34a33716ed4b88ef4f))
+* narrow ciba approvals to granted scopes ([c56c27c](https://github.com/panva/node-oidc-provider/commit/c56c27c69268e6693306df7ebaeb5dccf55d7caa))
+* require granted offline access by default ([ef90325](https://github.com/panva/node-oidc-provider/commit/ef9032506341e27a01063769f57eec76156237e1))
+
 ## [9.15.1](https://github.com/panva/node-oidc-provider/compare/v9.15.0...v9.15.1) (2026-11-20)
 
 ### Fixes
