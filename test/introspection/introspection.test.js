@@ -2,6 +2,7 @@ import { describe, before, it } from 'node:test';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 
+import instance from '../../lib/helpers/weak_cache.js';
 import bootstrap from '../test_helper.js';
 
 const route = '/token/introspection';
@@ -50,6 +51,81 @@ describe('introspection features', () => {
           assert.equal(response.body.iss, fixture2.provider.issuer);
           assert.equal(response.body.aud, 'urn:example:foo');
         });
+    });
+
+    it('uses only the explicitly resolved resource for later scope rejections', { timeout: 3000 }, async (t) => {
+      const { provider } = fixture2;
+      const client = await provider.Client.find('client');
+      const accountId = 'accountId';
+      const scope = 'read write';
+      const orders = 'https://api.example.com/orders';
+      const reports = 'https://api.example.com/reports';
+      const { introspection, resourceIndicators } = instance(provider).features;
+      const originalResolver = introspection.resolveResourceIndicator;
+      t.after(() => {
+        introspection.resolveResourceIndicator = originalResolver;
+      });
+      t.mock.method(resourceIndicators, 'getResourceServerInfo', () => {
+        assert.fail('introspection must not call the resource issuance policy');
+      });
+
+      const grant = new provider.Grant({ accountId, clientId: client.clientId });
+      grant.addResourceScope(orders, scope);
+      grant.addResourceScope(reports, scope);
+      const grantId = await grant.save();
+      const accessToken = new provider.AccessToken({
+        accountId,
+        client,
+        grantId,
+        scope,
+        resourceServer: new provider.ResourceServer(orders, { audience: reports, scope }),
+      });
+      const token = await accessToken.save();
+      const inspect = () => fixture2.agent.post(route)
+        .auth('client-introspection', 'secret')
+        .send({ token })
+        .type('form');
+
+      grant.rejectResourceScope(orders, 'archive');
+      await grant.save();
+      introspection.resolveResourceIndicator = () => {
+        assert.fail('the resolver needs an overlapping resource scope rejection');
+      };
+      await inspect().expect(200).expect(({ body }) => assert.equal(body.scope, scope));
+
+      grant.rejectResourceScope(orders, 'write');
+      grant.rejectResourceScope(reports, 'read');
+      await grant.save();
+
+      introspection.resolveResourceIndicator = undefined;
+      await inspect().expect(200).expect(({ body }) => assert.equal(body.scope, scope));
+
+      introspection.resolveResourceIndicator = async (ctx, at, tokenClient) => {
+        assert.equal(ctx.oidc.client.clientId, 'client-introspection');
+        assert.equal(tokenClient.clientId, client.clientId);
+        assert.equal(at.jti, accessToken.jti);
+        assert.equal(at.aud, reports);
+        return orders;
+      };
+      await inspect().expect(200).expect(({ body }) => {
+        assert.equal(body.active, true);
+        assert.equal(body.aud, reports);
+        assert.equal(body.scope, 'read');
+      });
+
+      introspection.resolveResourceIndicator = () => undefined;
+      await inspect().expect(200, { active: false });
+
+      for (const [resolver, expected] of [
+        [null, 'be a function'],
+        [() => '', 'return a non-empty string or undefined'],
+      ]) {
+        const spy = sinon.spy();
+        provider.once('server_error', spy);
+        introspection.resolveResourceIndicator = resolver;
+        await inspect().expect(500);
+        assert.equal(spy.firstCall.args[1].message, `features.introspection.resolveResourceIndicator must ${expected}`);
+      }
     });
 
     it('returns the properties for access token [correct hint]', { timeout: 3000 }, async () => {

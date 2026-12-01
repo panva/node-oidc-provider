@@ -721,6 +721,14 @@ interface IntrospectionFeatureBase {
             token: AccessToken | ClientCredentials | RefreshToken,
         ) => CanBePromise<boolean>)
         | undefined;
+    // @configuration-path features.introspection.resolveResourceIndicator
+    resolveResourceIndicator?:
+        | ((
+            ctx: KoaContextWithOIDC,
+            token: AccessToken,
+            client: Client,
+        ) => CanBePromise<string | undefined>)
+        | undefined;
 }
 
 interface IntrospectionDisabledFeature extends IntrospectionFeatureBase {

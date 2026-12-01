@@ -1642,7 +1642,8 @@ _**default value**_:
 ```js
 {
   allowedPolicy: [AsyncFunction: introspectionAllowedPolicy], // see expanded details below
-  enabled: false
+  enabled: false,
+  resolveResourceIndicator: undefined
 }
 ```
 
@@ -1671,6 +1672,20 @@ async function allowedPolicy(
   }
   return true;
 }
+```
+
+#### resolveResourceIndicator
+
+Optional callback to identify the original resource indicator of a resource-bound opaque Access Token when its scopes overlap a grant's rejected resource scopes. The callback receives the introspection context, the Access Token, and the client that received it. It must return the original resource indicator as a non-empty string, or `undefined` when that indicator is unknown. An unknown indicator results in an inactive response. When the callback is omitted, introspection reports the issued scopes for resource tokens.
+
+
+_**type**_:
+```ts
+(
+    ctx: KoaContextWithOIDC,
+    token: AccessToken,
+    client: Client,
+) => CanBePromise<string | undefined>
 ```
 
 </details>
