@@ -110,6 +110,25 @@ describe('features.resourceIndicators', () => {
       assert.equal(token.scope, 'api:read');
     });
 
+    it('requires OpenID consent before issuing a code for an OpenID request', async () => {
+      const { provider } = fixture2;
+      const grant = new provider.Grant({
+        accountId: fixture2.loggedInAccountId,
+        clientId: 'client',
+        jti: fixture2.getGrantId(),
+      });
+      grant.addResourceScope(resource, 'api:read');
+      grant.rejectOIDCScope('openid');
+      sandbox.stub(instance(provider).configuration, 'loadExistingGrant').resolves(grant);
+
+      const auth = new fixture2.AuthorizationRequest({
+        response_type: 'code', resource, scope: 'openid api:read',
+      });
+      await fixture2.wrap({ route: '/auth', verb: 'get', auth })
+        .expect(303)
+        .expect(auth.validateError('access_denied'));
+    });
+
     for (const response_type of ['id_token token', 'code id_token token']) {
       it(`rejects ${response_type} before issuing tokens when no resource scope remains`, async () => {
         sandbox.stub(instance(fixture2.provider).features.resourceIndicators, 'getResourceServerInfo')
