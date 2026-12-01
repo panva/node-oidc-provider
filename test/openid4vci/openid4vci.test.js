@@ -623,6 +623,35 @@ describe('features.openid4vci', () => {
         });
     });
 
+    it('applies the current grant scope at the credential endpoint', { timeout: 3000 }, async () => {
+      const { provider } = fixture3;
+      const resource = `${provider.issuer}${fixture3.suitePath('/credential')}`;
+      const accountId = fixture3.loggedInAccountId;
+      const grant = new provider.Grant({ accountId, clientId: 'client' });
+      grant.addResourceScope(resource, 'mdl_scope');
+      const grantId = await grant.save();
+      const accessToken = await new provider.AccessToken({
+        accountId, grantId, clientId: grant.clientId, aud: resource, scope: 'mdl_scope',
+      }).save();
+      grant.rejectResourceScope(resource, 'mdl_scope');
+      await grant.save();
+
+      const proof = await credentialProof(fixture3.keypair, provider.issuer, {
+        nonce: await getCNonce.call(fixture3),
+      });
+      await fixture3.agent.post('/credential')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          credential_configuration_id: 'org.iso.18013.5.1.mDL',
+          proofs: { jwt: [proof] },
+        })
+        .expect(400)
+        .expect({
+          error: 'credential_request_denied',
+          error_description: 'access token does not authorize issuance for requested credential configuration',
+        });
+    });
+
     it('populates access token entities in dependency order', { timeout: 3000 }, (_t, done) => {
       (async () => {
         const accessToken = await getAccessToken.call(fixture3);

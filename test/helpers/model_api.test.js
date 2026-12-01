@@ -6,6 +6,7 @@ import { createSandbox } from 'sinon';
 import Provider from '../../lib/index.js';
 import epochTime from '../../lib/helpers/epoch_time.js';
 import instance from '../../lib/helpers/weak_cache.js';
+import { getAccessTokenScope } from '../../lib/shared/access_token.js';
 
 const base = ['iat', 'exp', 'jti', 'kind'];
 const token = [...base, 'clientId'];
@@ -156,6 +157,35 @@ describe('model API compatibility', () => {
     assert.deepEqual(stored.custom, { value: 'retained' });
     ((actual) => { assert.ok(actual instanceof CustomCode); assert.ok('custom' in Object(actual)); assert.deepEqual(actual.custom, { value: 'retained' }); })(await CustomCode.find(value));
     assert.equal(await provider.AuthorizationCode.find(value), undefined);
+  });
+
+  it('requires an explicit resource to apply resource scope rejections', { timeout: 3000 }, () => {
+    const resource = 'https://resource.example.com/api';
+    const grant = new provider.Grant();
+    grant.rejectResourceScope(resource, 'write');
+
+    const accessToken = new provider.AccessToken({ aud: resource, scope: 'read write' });
+    assert.equal(getAccessTokenScope(accessToken, grant), 'read write');
+  });
+
+  it('applies only the explicit resource scope rejections', { timeout: 3000 }, () => {
+    const resource = 'https://resource.example.com/api';
+    const grant = new provider.Grant();
+    grant.rejectOIDCScope('read');
+    grant.rejectResourceScope(resource, 'write');
+
+    const accessToken = new provider.AccessToken({ aud: 'urn:example:api', scope: 'read write' });
+    assert.equal(getAccessTokenScope(accessToken, grant, resource), 'read');
+    assert.equal(getAccessTokenScope(accessToken), 'read write');
+  });
+
+  it('keeps openid while applying OIDC access token scope rejections', { timeout: 3000 }, () => {
+    const grant = new provider.Grant();
+    grant.rejectOIDCScope('openid email');
+
+    const accessToken = new provider.AccessToken({ scope: 'openid email profile' });
+    assert.equal(getAccessTokenScope(accessToken, grant), 'openid profile');
+    assert.equal(getAccessTokenScope(new provider.AccessToken({ scope: '' }), grant), '');
   });
 
   for (const [operation, event] of [['save', 'saved'], ['consume', 'consumed'], ['destroy', 'destroyed']]) {
