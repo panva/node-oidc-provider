@@ -5,6 +5,7 @@ import { generateKeyPairSync, hash } from 'node:crypto';
 import { SignJWT } from 'jose';
 
 import Provider, { errors } from '../../lib/index.js';
+import { defaults } from '../../lib/helpers/defaults.js';
 import {
   applyAuthorizationDetails,
   applyRefreshTokenBindings,
@@ -174,6 +175,22 @@ describe('grant implementation helpers', () => {
       assert.equal(token.scope, 'api:read');
       assert.deepEqual([...source.scopes], ['api:read', 'api:write', 'api:removed']);
     });
+  });
+
+  it('uses granted offline access in the default refresh token and session policies', async () => {
+    const provider = new Provider('https://op.example.com');
+    const client = { grantTypeAllowed: () => true };
+    const grant = new provider.Grant();
+    const ctx = { oidc: { grant } };
+    const source = { scopes: new Set(['openid', 'offline_access']) };
+
+    grant.addOIDCScope(source.scopes);
+    assert.equal(await defaults.issueRefreshToken(ctx, client, source), true);
+    assert.equal(await defaults.expiresWithSession(ctx, source), false);
+
+    grant.rejectOIDCScope('offline_access');
+    assert.equal(await defaults.issueRefreshToken(ctx, client, source), false);
+    assert.equal(await defaults.expiresWithSession(ctx, source), true);
   });
 
   describe('sender-constraint stages', () => {

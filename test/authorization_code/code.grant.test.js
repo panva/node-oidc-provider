@@ -143,7 +143,7 @@ describe('grant_type=authorization_code', () => {
       }, done);
 
       fixture1.TestAdapter.for('Grant').syncUpdate(fixture1.getSession().authorizations.client.grantId, {
-        scope: 'openid offline_access',
+        openid: { scope: 'openid offline_access' },
       });
       fixture1.TestAdapter.for('AuthorizationCode').syncUpdate(fixture1.getTokenJti(fixture1.ac), {
         scope: 'openid offline_access',
@@ -451,7 +451,7 @@ describe('grant_type=authorization_code', () => {
       }, done);
 
       fixture4.TestAdapter.for('Grant').syncUpdate(fixture4.getSession().authorizations.client2.grantId, {
-        scope: 'openid offline_access',
+        openid: { scope: 'openid offline_access' },
       });
       fixture4.TestAdapter.for('AuthorizationCode').syncUpdate(fixture4.getTokenJti(fixture4.ac), {
         scope: 'openid offline_access',

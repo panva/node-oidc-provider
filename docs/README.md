@@ -4280,10 +4280,10 @@ Specifies a helper function that shall be invoked to determine whether authoriza
 _**default value**_:
 ```ts
 async function expiresWithSession(
-  _ctx: KoaContextWithOIDC,
+  ctx: KoaContextWithOIDC,
   source: AccessToken | AuthorizationCode | DeviceCode,
 ): Promise<boolean> {
-  return !source.scopes.has('offline_access');
+  return !hasOfflineAccess(ctx, source);
 }
 ```
 
@@ -4862,13 +4862,13 @@ Specifies a helper function that shall be invoked to determine whether a refresh
 _**default value**_:
 ```ts
 async function issueRefreshToken(
-  _ctx: KoaContextWithOIDC,
+  ctx: KoaContextWithOIDC,
   client: Client,
   source: AuthorizationCode | DeviceCode | BackchannelAuthenticationRequest | PreAuthorizedCode,
 ): Promise<boolean> {
   return (
     client.grantTypeAllowed('refresh_token')
-    && source.scopes.has('offline_access')
+    && hasOfflineAccess(ctx, source)
   );
 }
 ```
