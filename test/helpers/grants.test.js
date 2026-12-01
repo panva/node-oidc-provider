@@ -6,6 +6,7 @@ import { SignJWT } from 'jose';
 
 import Provider, { errors } from '../../lib/index.js';
 import { defaults } from '../../lib/helpers/defaults.js';
+import { assertResourceAuthorization } from '../../lib/helpers/grant_authorization.js';
 import {
   applyAuthorizationDetails,
   applyRefreshTokenBindings,
@@ -162,6 +163,7 @@ describe('grant implementation helpers', () => {
       const ctx = { oidc: { provider, client, params: { resource } } };
       const grant = new provider.Grant({ accountId: 'account', clientId: client.clientId });
       grant.addResourceScope(resource, 'api:read api:write api:removed');
+      grant.rejectResourceScope(resource, 'api:write');
       const source = {
         scopes: new Set(['api:read', 'api:write', 'api:removed']),
         resourceIndicators: new Set([resource]),
@@ -169,11 +171,24 @@ describe('grant implementation helpers', () => {
       const token = {};
 
       await resolveAndApplyResource(
-        provider, ctx, source, token, grant, new Set(['api:read', 'api:removed', 'api:ungranted']),
+        provider, ctx, source, token, grant, new Set(['api:read', 'api:write', 'api:removed', 'api:ungranted']),
       );
 
       assert.equal(token.scope, 'api:read');
       assert.deepEqual([...source.scopes], ['api:read', 'api:write', 'api:removed']);
+
+      const rejectedScopes = new Set(['api:write']);
+      const rejected = {};
+      await resolveAndApplyResource(provider, ctx, source, rejected, grant, rejectedScopes);
+      assert.throws(() => assertResourceAuthorization(rejected, grant, rejectedScopes), errors.InvalidTarget);
+      rejected.rar = [{ type: 'example' }];
+      assert.doesNotThrow(() => assertResourceAuthorization(rejected, grant, rejectedScopes));
+
+      const narrowed = {};
+      const removedScopes = new Set(['api:removed']);
+      await resolveAndApplyResource(provider, ctx, source, narrowed, grant, removedScopes);
+      assert.equal(narrowed.scope, '');
+      assert.doesNotThrow(() => assertResourceAuthorization(narrowed, grant, removedScopes));
     });
   });
 

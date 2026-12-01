@@ -2,6 +2,7 @@ import { describe, before, beforeEach, it } from 'node:test';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 
+import instance from '../../lib/helpers/weak_cache.js';
 import bootstrap from '../test_helper.js';
 import { rarState, resetRarState } from './rich_authorization_requests.config.js';
 
@@ -229,6 +230,38 @@ describe('Rich Authorization Requests grant flows', () => {
     assert.equal(rarState.accessTokenCalls[0].grantType, 'refresh_token');
     assert.deepEqual(rarState.accessTokenCalls[0].source.rar, broad);
     assert.deepEqual(refreshResponse.body.authorization_details, narrow);
+  });
+
+  it('keeps a refresh token usable when the resource has no effective authorization', async (t) => {
+    const { provider } = fixture;
+    const grant = await grantWithRar.call(fixture);
+    grant.rejectResourceScope(API, 'api:read');
+    await grant.save();
+    const refreshToken = await new provider.RefreshToken({
+      accountId: grant.accountId,
+      clientId: grant.clientId,
+      grantId: grant.jti,
+      rar: broad,
+      resource: API,
+      scope: 'api:read',
+    }).save();
+    t.mock.method(instance(provider).configuration, 'rotateRefreshToken', () => true);
+
+    const request = () => fixture.agent.post('/token')
+      .auth('client', 'secret')
+      .type('form')
+      .send({ grant_type: 'refresh_token', refresh_token: refreshToken, resource: API });
+
+    rarState.clearAccessTokenResult = true;
+    await request().expect(400).expect(({ body }) => assert.equal(body.error, 'invalid_target'));
+    assert.equal((await provider.RefreshToken.find(refreshToken)).consumed, undefined);
+
+    rarState.clearAccessTokenResult = false;
+    await request().expect(200).expect(({ body }) => {
+      assert.deepEqual(body.authorization_details, broad);
+      assert.equal(body.scope, '');
+      assert.notEqual(body.refresh_token, refreshToken);
+    });
   });
 
   it('clears inherited RAR when access-token policy returns undefined', { timeout: 3000 }, async () => {
