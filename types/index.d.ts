@@ -803,6 +803,7 @@ declare class Client {
 
     [key: string]: unknown;
 
+    static readonly adapter: Adapter;
     static find(id: string): Promise<Client | undefined>;
     static validate(metadata: ClientMetadata): Promise<void>;
 }
