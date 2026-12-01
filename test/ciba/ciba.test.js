@@ -110,6 +110,133 @@ describe('features.ciba', () => {
         assert.ok(request.jti);
       });
 
+      it('narrows the request scope to the Grant', { timeout: 3000 }, async () => {
+        const result = new fixture2.provider.Grant({ clientId: 'client', accountId: 'accountId' });
+        result.addOIDCScope('openid');
+        await result.save();
+        const request = new fixture2.provider.BackchannelAuthenticationRequest({
+          clientId: 'client', accountId: 'accountId', scope: 'openid offline_access',
+        });
+        await fixture2.provider.backchannelResult(request, result);
+
+        assert.equal(request.scope, 'openid');
+        const { body } = await fixture2.agent.post('/token')
+          .send({
+            client_id: 'client',
+            grant_type: 'urn:openid:params:grant-type:ciba',
+            auth_req_id: request.jti,
+          })
+          .type('form')
+          .expect(200);
+        assert.equal(body.scope, 'openid');
+        assert.ok(!('refresh_token' in Object(body)));
+      });
+
+      it('denies the request when the Grant has no scope', { timeout: 3000 }, async () => {
+        const result = new fixture2.provider.Grant({ clientId: 'client', accountId: 'accountId' });
+        const request = new fixture2.provider.BackchannelAuthenticationRequest({
+          clientId: 'client', accountId: 'accountId', scope: 'openid offline_access',
+        });
+        await fixture2.provider.backchannelResult(request, result);
+
+        assert.equal(request.scope, '');
+        assert.equal(request.error, 'access_denied');
+        assert.equal(request.grantId, undefined);
+        await fixture2.agent.post('/token')
+          .send({
+            client_id: 'client',
+            grant_type: 'urn:openid:params:grant-type:ciba',
+            auth_req_id: request.jti,
+          })
+          .type('form')
+          .expect(400, { error: 'access_denied' });
+      });
+
+      it('narrows the scope and preserves the requested resource indicators', { timeout: 3000 }, async () => {
+        const { provider } = fixture2;
+        const clientId = 'client';
+        const accountId = 'accountId';
+        const approved = 'urn:example:approved';
+        const declined = 'urn:example:declined';
+        const grant = new provider.Grant({ clientId, accountId });
+        grant.addOIDCScope('openid offline_access');
+        grant.rejectOIDCScope('offline_access');
+        grant.addResourceScope(approved, 'read');
+        grant.addResourceScope(declined, 'read write');
+        grant.rejectResourceScope(declined, 'read write');
+        await grant.save();
+        const request = new provider.BackchannelAuthenticationRequest({
+          clientId, accountId, scope: 'openid offline_access read write', resource: [approved, declined],
+        });
+
+        await provider.backchannelResult(request, grant);
+
+        const completed = await provider.BackchannelAuthenticationRequest.find(request.jti);
+        assert.equal(completed.scope, 'openid read');
+        assert.deepEqual(completed.resource, [approved, declined]);
+        assert.equal(completed.grantId, grant.jti);
+      });
+
+      it('requires an OIDC openid grant for an OpenID request', { timeout: 3000 }, async () => {
+        const { provider } = fixture2;
+        const clientId = 'client';
+        const accountId = 'accountId';
+        const resource = 'urn:example:resource';
+        const grant = new provider.Grant({ clientId, accountId });
+        grant.addResourceScope(resource, 'openid read');
+        await grant.save();
+        const request = new provider.BackchannelAuthenticationRequest({
+          clientId, accountId, scope: 'openid read', resource,
+        });
+
+        await provider.backchannelResult(request, grant);
+
+        const completed = await provider.BackchannelAuthenticationRequest.find(request.jti);
+        assert.equal(completed.error, 'access_denied');
+        assert.equal(completed.grantId, undefined);
+      });
+
+      it('approves a programmatic request for resource scopes alone', { timeout: 3000 }, async () => {
+        const { provider } = fixture2;
+        const clientId = 'client';
+        const accountId = 'accountId';
+        const resource = 'urn:example:resource';
+        const grant = new provider.Grant({ clientId, accountId });
+        grant.addResourceScope(resource, 'read');
+        const grantId = await grant.save();
+        const request = new provider.BackchannelAuthenticationRequest({
+          clientId, accountId, scope: 'read write', resource,
+        });
+
+        await provider.backchannelResult(request, grant);
+
+        const completed = await provider.BackchannelAuthenticationRequest.find(request.jti);
+        assert.equal(completed.scope, 'read');
+        assert.equal(completed.grantId, grantId);
+      });
+
+      it('checks the original openid request when exchanging a previously completed request', { timeout: 3000 }, async () => {
+        const { provider } = fixture2;
+        const clientId = 'client';
+        const accountId = 'accountId';
+        const resource = 'urn:example:resource';
+        const grant = new provider.Grant({ clientId, accountId });
+        grant.addResourceScope(resource, 'read');
+        const grantId = await grant.save();
+        const request = new provider.BackchannelAuthenticationRequest({
+          clientId, accountId, grantId, scope: 'read', resource, params: { scope: 'openid read' },
+        });
+
+        await fixture2.agent.post('/token')
+          .send({
+            client_id: clientId,
+            grant_type: 'urn:openid:params:grant-type:ciba',
+            auth_req_id: await request.save(),
+          })
+          .type('form')
+          .expect(400, { error: 'access_denied' });
+      });
+
       it('pings the client (204)', { timeout: 3000 }, async () => {
         const result = new fixture2.provider.Grant({ clientId: 'client-ping', accountId: 'accountId' });
         const request = new fixture2.provider.BackchannelAuthenticationRequest({ clientId: 'client-ping', accountId: 'accountId', params: { client_notification_token: 'foo' } });

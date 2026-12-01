@@ -268,15 +268,18 @@ describe('Rich Authorization Requests grant flows', () => {
     assert.ok(!('authorization_details' in Object(response.body)));
   });
 
-  it('supports CIBA RAR and passes the exact grant type', { timeout: 3000 }, async () => {
+  it('supports CIBA RAR without an approved resource scope and passes the exact grant type', { timeout: 3000 }, async () => {
     const grant = await grantWithRar.call(fixture);
+    grant.addOIDCScope('openid');
+    await grant.save();
     const request = new fixture.provider.BackchannelAuthenticationRequest({
       accountId: 'account',
       clientId: 'client',
       resource: API,
-      scope: 'api:read',
+      scope: 'openid api:write',
     });
     await fixture.provider.backchannelResult(request, grant, { rar: broad });
+    assert.equal(request.scope, 'openid');
 
     const response = await fixture.agent.post('/token')
       .auth('client', 'secret')
@@ -292,6 +295,7 @@ describe('Rich Authorization Requests grant flows', () => {
     assert.equal(rarState.accessTokenCalls.length, 1);
     assert.equal(rarState.accessTokenCalls[0].grantType, CIBA_GRANT);
     ((actual) => { assert.ok('kind' in Object(actual)); assert.equal(actual.kind, 'BackchannelAuthenticationRequest'); })(rarState.accessTokenCalls[0].source);
+    assert.equal(typeof response.body.id_token, 'string');
     assert.deepEqual(response.body.authorization_details, narrow);
   });
 
