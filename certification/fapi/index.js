@@ -13,6 +13,9 @@ import Provider, { errors } from '../../lib/index.js'; // from 'oidc-provider';
 import MemoryAdapter, { createMemoryAdapter } from '../../lib/adapters/memory_adapter.js';
 import certificateThumbprint from '../../lib/helpers/certificate_thumbprint.js';
 import validateDpop, { checkDpopReplay } from '../../lib/helpers/validate_dpop.js';
+import {
+  getValidateAccessToken, loadAccessTokenAccount, loadAccessTokenClient, loadAccessTokenGrant,
+} from '../../lib/shared/access_token.js';
 import getErrorHandler from '../../lib/shared/error_handler.js';
 import getSetWWWAuthenticateHeader from '../../lib/shared/set_www_authenticate_header.js';
 import { stripPrivateJWKFields } from '../../test/keys.js';
@@ -29,6 +32,7 @@ const selfsigned = await generate();
 const { PORT = 3000, ISSUER = `http://localhost:${PORT}` } = process.env;
 const setup = JSON.parse(process.env.SETUP || '{}');
 const clientCredentialsGrant = setup.fapi_profile === 'fapi_client_credentials_grant';
+const plainOAuth = setup.openid === 'plain_oauth';
 const rar = setup.authorization_request_type === 'rar';
 
 const ALGS = ['PS256'];
@@ -261,12 +265,14 @@ const adapter = (name) => {
           },
         } = verified;
 
+        // OpenID conformance plans use UserInfo as their protected resource.
+        const userinfo = name === 'AccessToken' && !plainOAuth;
         return {
           ...payload,
-          scope: name === 'AccessToken' ? `openid ${payload.scope}` : payload.scope,
           ...cnf,
           clientId,
-          ...(name === 'AccessToken' ? { accountId } : { aud }),
+          ...(name === 'AccessToken' ? { accountId } : undefined),
+          ...(userinfo ? { scope: `openid ${payload.scope}` } : { aud }),
           rar: authorizationDetails,
         };
       } catch {
@@ -553,18 +559,34 @@ fapi.use((ctx, next) => {
   return next();
 });
 
-if (clientCredentialsGrant) {
+if (clientCredentialsGrant || plainOAuth) {
   const resourceErrorHandler = getErrorHandler('resource.error');
   const setWWWAuthenticateHeader = getSetWWWAuthenticateHeader();
+  const validateOAuthAccessToken = getValidateAccessToken({
+    afterFind(ctx, token) {
+      ctx.assert(token.aud === resource, new errors.InvalidToken('token audience prevents accessing the resource endpoint'));
+    },
+  });
 
   fapi.use(async (ctx, next) => {
     if (ctx.path !== '/accounts') return next();
 
     ctx.oidc = new fapi.OIDCContext(ctx);
+    // DPoP validation resolves htu from the registered /accounts route.
     ctx.oidc.route = 'userinfo';
     ctx.set('cache-control', 'no-store');
 
     return resourceErrorHandler(ctx, () => setWWWAuthenticateHeader(ctx, async () => {
+      if (!clientCredentialsGrant) {
+        return validateOAuthAccessToken(ctx, async () => {
+          const done = () => {};
+          await loadAccessTokenClient(ctx, done);
+          await loadAccessTokenAccount(ctx, done);
+          await loadAccessTokenGrant(ctx, done);
+          ctx.body = { sub: ctx.oidc.account.accountId };
+        });
+      }
+
       const value = ctx.oidc.getAccessToken({ acceptDPoP: true });
       const dpop = await validateDpop(fapi, ctx, value);
       const token = await fapi.ClientCredentials.find(value);

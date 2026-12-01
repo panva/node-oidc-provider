@@ -66,6 +66,19 @@ describe('provider.Grant', () => {
     assert.deepEqual(grant.getOIDCClaimsFiltered(['email', 'name', 'missing']), ['email', 'name']);
   });
 
+  it('preserves recorded claim rejections independently of caller arrays', () => {
+    const grant = new fixture.Grant();
+    grant.addOIDCClaims(['sub', 'auth_time', 'email', 'name']);
+
+    const rejected = ['sub', 'auth_time', 'email'];
+    grant.rejectOIDCClaims(rejected);
+    rejected.push('name');
+    grant.getRejectedOIDCClaims().push('name');
+
+    assert.deepEqual(grant.getRejectedOIDCClaims(), ['sub', 'auth_time', 'email']);
+    assert.deepEqual(grant.getOIDCClaims(), ['sub', 'auth_time', 'name']);
+  });
+
   it('manages Resource Scope', { timeout: 3000 }, () => {
     const grant = new fixture.Grant();
     const resource = 'urn:example:rs';

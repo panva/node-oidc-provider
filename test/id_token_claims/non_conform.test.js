@@ -16,7 +16,7 @@ describe('configuration conformIdTokenClaims=false', () => {
   before(bootstrap(import.meta.url, fixture, { config: 'non_conform' }), { timeout: 3000 });
   before(() => fixture.login({
       scope,
-      rejectedClaims: ['email_verified'],
+      rejectedClaims: ['email_verified', 'sub'],
     }), { timeout: 3000 });
 
   skipConsent(fixture);
@@ -92,6 +92,7 @@ describe('configuration conformIdTokenClaims=false', () => {
       if (response_type.includes('id_token')) {
         it('authorization endpoint id_token has scope requested claims', { timeout: 3000 }, () => {
           const { payload } = decodeJWT(fixture1.authorization.id_token);
+          assert.equal(payload.sub, fixture1.loggedInAccountId);
           assert.ok(['email'].every((key) => Object.keys(payload).includes(key)));
           assert.ok(!(['email_verified'].every((key) => Object.keys(payload).includes(key))));
         });
@@ -99,12 +100,14 @@ describe('configuration conformIdTokenClaims=false', () => {
 
       if (response_type !== 'id_token') {
         it('userinfo has scope requested claims', { timeout: 3000 }, () => {
+          assert.equal(fixture1.userinfo.sub, fixture1.loggedInAccountId);
           assert.ok(['email'].every((key) => Object.keys(fixture1.userinfo).includes(key)));
           assert.ok(!(['email_verified'].every((key) => Object.keys(fixture1.userinfo).includes(key))));
         });
 
         it('signed userinfo has scope requested claims', { timeout: 3000 }, () => {
           const { payload } = decodeJWT(fixture1.userinfoSigned);
+          assert.equal(payload.sub, fixture1.loggedInAccountId);
           assert.ok(['email'].every((key) => Object.keys(payload).includes(key)));
           assert.ok(!(['email_verified'].every((key) => Object.keys(payload).includes(key))));
         });
@@ -113,12 +116,14 @@ describe('configuration conformIdTokenClaims=false', () => {
       if (response_type.includes('code')) {
         it('token endpoint id_token has scope requested claims', { timeout: 3000 }, () => {
           const { payload } = decodeJWT(fixture1.token.id_token);
+          assert.equal(payload.sub, fixture1.loggedInAccountId);
           assert.ok(['email'].every((key) => Object.keys(payload).includes(key)));
           assert.ok(!(['email_verified'].every((key) => Object.keys(payload).includes(key))));
         });
 
         it('refreshed id_token has scope requested claims', { timeout: 3000 }, () => {
           const { payload } = decodeJWT(fixture1.refresh.id_token);
+          assert.equal(payload.sub, fixture1.loggedInAccountId);
           assert.ok(['email'].every((key) => Object.keys(payload).includes(key)));
           assert.ok(!(['email_verified'].every((key) => Object.keys(payload).includes(key))));
         });

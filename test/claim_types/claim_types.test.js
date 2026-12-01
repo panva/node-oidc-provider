@@ -35,6 +35,45 @@ describe('distributed and aggregated claims', () => {
   before(() => fixture.login({ scope: 'openid profile' }), { timeout: 3000 });
   after(() => fixture.logout(), { timeout: 3000 });
 
+  it('omits sources shared by accepted and rejected claims', async () => {
+    const { provider } = fixture;
+    const client = await provider.Client.find('client');
+    const claims = new provider.Claims({
+      sub: 'account',
+      nickname: 'Example',
+      _claim_names: {
+        given_name: 'distributed',
+        middle_name: 'distributed_alias',
+        locale: 'distributed_alias',
+        family_name: 'aggregated',
+        preferred_username: 'aggregated_alias',
+        picture: 'different_token',
+        website: 'independent',
+      },
+      _claim_sources: {
+        distributed: { endpoint: 'https://claims.example.com', access_token: 'selected-claims' },
+        distributed_alias: { endpoint: 'https://claims.example.com', access_token: 'selected-claims' },
+        aggregated: { JWT: 'placeholder.aggregated.jwt' },
+        aggregated_alias: { JWT: 'placeholder.aggregated.jwt' },
+        different_token: { endpoint: 'https://claims.example.com', access_token: 'picture-only' },
+        independent: { JWT: 'placeholder.independent.jwt' },
+      },
+    }, { client });
+
+    claims.scope('openid profile');
+    claims.rejected(['middle_name', 'preferred_username']);
+
+    assert.deepEqual(await claims.result(), {
+      sub: 'account',
+      nickname: 'Example',
+      _claim_names: { picture: 'different_token', website: 'independent' },
+      _claim_sources: {
+        different_token: { endpoint: 'https://claims.example.com', access_token: 'picture-only' },
+        independent: { JWT: 'placeholder.independent.jwt' },
+      },
+    });
+  });
+
   describe('id_token', () => {
     const fixture1 = Object.create(fixture);
 

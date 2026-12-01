@@ -219,6 +219,34 @@ describe('userinfo /me', () => {
       .auth(fixture.access_token, { type: 'bearer' })
       .expect(fixture.failWith(403, 'insufficient_scope', 'access token missing requested scope', 'profile')));
 
+  it('includes the subject when narrowing to a scope other than openid', { timeout: 3000 }, () => fixture.agent.get('/me')
+      .query({ scope: 'email' })
+      .auth(fixture.access_token, { type: 'bearer' })
+      .expect(200)
+      .expect(({ body }) => {
+        assert.deepEqual(Object.keys(body).sort(), ['email', 'sub']);
+      }));
+
+  it('validates requested scopes against the current grant', { timeout: 3000 }, async () => {
+    const accessToken = await fixture.provider.AccessToken.find(fixture.access_token);
+    const grant = new fixture.provider.Grant({
+      accountId: accessToken.accountId,
+      clientId: accessToken.clientId,
+      exp: accessToken.exp,
+    });
+    grant.addOIDCScope(accessToken.scope);
+    grant.rejectOIDCScope('email');
+    const find = sinon.stub(fixture.provider.Grant, 'find').resolves(grant);
+    try {
+      await fixture.agent.get('/me')
+        .query({ scope: 'email' })
+        .auth(fixture.access_token, { type: 'bearer' })
+        .expect(fixture.failWith(403, 'insufficient_scope', 'access token missing requested scope', 'email'));
+    } finally {
+      find.restore();
+    }
+  });
+
   it('rejects control characters in a requested scope without failing header serialization', { timeout: 3000 }, () => fixture.agent.get('/me')
       .query({
         scope: 'openid profile\ninjected',
