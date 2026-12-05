@@ -100,6 +100,37 @@ expire.setDate(expire.getDate() + 1);
         delete client.defaultAcrValues;
       }, { timeout: 3000 });
 
+      const defaults = { values: ['1', '2'] };
+      const voluntary = { value: '0' };
+      const essential = { essential: true, values: ['2', '0'] };
+      for (const [name, acr, acrValues, expected, pushed] of [
+        ['individual value overrides defaults', voluntary, undefined, voluntary],
+        ['pushed individual values override defaults', essential, undefined, essential, true],
+        ['absent claim uses defaults', undefined, undefined, defaults],
+        ['null claim uses defaults', null, undefined, defaults],
+        ['explicit acr_values override defaults', undefined, '0', { values: ['0'] }],
+        ['two explicit inputs retain acr_values behavior', voluntary, '2', { values: ['2'] }],
+      ]) {
+        it(name, { timeout: 3000 }, async () => {
+          let params = new fixture2.AuthorizationRequest({
+            scope: 'openid', response_type: 'id_token', prompt: 'login',
+            ...(acr === undefined ? {} : { claims: { id_token: { acr } } }),
+            ...(acrValues === undefined ? {} : { acr_values: acrValues }),
+          });
+          if (pushed) {
+            const { body: { request_uri } } = await fixture2.agent.post('/request')
+              .auth('client', 'secret').type('form').send(params).expect(201);
+            params = { client_id: 'client', request_uri };
+          }
+
+          const started = sinon.spy();
+          fixture2.provider.once('interaction.started', started);
+          await fixture2.wrap({ route, verb, params }).expect(303);
+          assert.equal(started.calledOnce, true);
+          assert.deepEqual(started.firstCall.args[0].oidc.claims.id_token.acr, expected);
+        });
+      }
+
       it('(pre 4.x behavior backfill) should include the acr claim now', { timeout: 3000 }, () => {
         const descriptor = Object.getOwnPropertyDescriptor(fixture2.provider.OIDCContext.prototype, 'acr');
 
