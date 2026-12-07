@@ -159,6 +159,36 @@ expire.setDate(expire.getDate() + 1);
             throw err;
           });
       });
+
+      it('requires the individually requested essential acr over client defaults', { timeout: 3000 }, async () => {
+        const auth = new fixture2.AuthorizationRequest({
+          response_type: 'id_token',
+          scope: 'openid',
+          prompt: 'none',
+          claims: { id_token: { acr: { essential: true, value: '0' } } },
+        });
+
+        const session = fixture2.getSession({ instantiate: true });
+        session.acr = '1';
+        await session.persist();
+
+        await fixture2.wrap({ route, verb, auth })
+          .expect(303)
+          .expect(auth.validateFragment)
+          .expect(auth.validatePresence(['error', 'error_description', 'state']))
+          .expect(auth.validateClientLocation)
+          .expect(auth.validateError('login_required'));
+
+        session.acr = '0';
+        await session.persist();
+
+        await fixture2.wrap({ route, verb, auth })
+          .expect(303)
+          .expect(auth.validateFragment)
+          .expect(auth.validatePresence(['id_token', 'state']))
+          .expect(auth.validateClientLocation)
+          .expect(() => assert.equal(decodeJWT(auth.res.id_token).payload.acr, '0'));
+      });
     });
 
     describe('specify userinfo', () => {
