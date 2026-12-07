@@ -13,10 +13,13 @@ import Provider, { errors } from '../../lib/index.js'; // from 'oidc-provider';
 import MemoryAdapter, { createMemoryAdapter } from '../../lib/adapters/memory_adapter.js';
 import certificateThumbprint from '../../lib/helpers/certificate_thumbprint.js';
 import validateDpop, { checkDpopReplay } from '../../lib/helpers/validate_dpop.js';
+import instance from '../../lib/helpers/weak_cache.js';
 import {
   getValidateAccessToken, loadAccessTokenAccount, loadAccessTokenClient, loadAccessTokenGrant,
 } from '../../lib/shared/access_token.js';
 import getErrorHandler from '../../lib/shared/error_handler.js';
+import noCache from '../../lib/shared/no_cache.js';
+import { urlencoded as parseBody } from '../../lib/shared/selective_body.js';
 import getSetWWWAuthenticateHeader from '../../lib/shared/set_www_authenticate_header.js';
 import { stripPrivateJWKFields } from '../../test/keys.js';
 import Account from '../../example/support/account.js';
@@ -32,7 +35,6 @@ const selfsigned = await generate();
 const { PORT = 3000, ISSUER = `http://localhost:${PORT}` } = process.env;
 const setup = JSON.parse(process.env.SETUP || '{}');
 const clientCredentialsGrant = setup.fapi_profile === 'fapi_client_credentials_grant';
-const plainOAuth = setup.openid === 'plain_oauth';
 const rar = setup.authorization_request_type === 'rar';
 
 const ALGS = ['PS256'];
@@ -247,32 +249,28 @@ const adapter = (name) => {
     const orig = MemoryAdapter.prototype.find;
     accessTokensAdapter.find = async function find(id) {
       try {
-        const verified = await jose.jwtDecrypt(id, eKey, {
+        const { payload: verified } = await jose.jwtDecrypt(id, eKey, {
           audience: resource,
           issuer: ISSUER,
           typ: 'at+jwt',
         });
 
         const {
-          payload: {
-            client_id: clientId,
-            sub: accountId,
-            aud,
-            iss,
-            cnf,
-            authorization_details: authorizationDetails,
-            ...payload
-          },
+          client_id: clientId,
+          sub: accountId,
+          aud,
+          iss,
+          cnf,
+          authorization_details: authorizationDetails,
+          ...payload
         } = verified;
 
-        // OpenID conformance plans use UserInfo as their protected resource.
-        const userinfo = name === 'AccessToken' && !plainOAuth;
         return {
           ...payload,
           ...cnf,
+          aud,
           clientId,
           ...(name === 'AccessToken' ? { accountId } : undefined),
-          ...(userinfo ? { scope: `openid ${payload.scope}` } : { aud }),
           rar: authorizationDetails,
         };
       } catch {
@@ -379,9 +377,6 @@ const fapi = new Provider(ISSUER, {
       defaultResource(_ctx, _client, oneOf) {
         if (oneOf) return oneOf;
         return resource;
-      },
-      useGrantedResource() {
-        return true;
       },
       getResourceServerInfo(_ctx, resourceIndicator) {
         if (resourceIndicator === resource) {
@@ -559,59 +554,59 @@ fapi.use((ctx, next) => {
   return next();
 });
 
-if (clientCredentialsGrant || plainOAuth) {
-  const resourceErrorHandler = getErrorHandler('resource.error');
-  const setWWWAuthenticateHeader = getSetWWWAuthenticateHeader();
-  const validateOAuthAccessToken = getValidateAccessToken({
-    afterFind(ctx, token) {
-      ctx.assert(token.aud === resource, new errors.InvalidToken('token audience prevents accessing the resource endpoint'));
-    },
-  });
-
-  fapi.use(async (ctx, next) => {
-    if (ctx.path !== '/accounts') return next();
-
+const resourceMiddleware = [
+  (ctx, next) => {
     ctx.oidc = new fapi.OIDCContext(ctx);
-    // DPoP validation resolves htu from the registered /accounts route.
-    ctx.oidc.route = 'userinfo';
-    ctx.set('cache-control', 'no-store');
+    return next();
+  },
+  noCache,
+  getErrorHandler('resource.error'),
+  getSetWWWAuthenticateHeader(),
+  parseBody,
+];
 
-    return resourceErrorHandler(ctx, () => setWWWAuthenticateHeader(ctx, async () => {
-      if (!clientCredentialsGrant) {
-        return validateOAuthAccessToken(ctx, async () => {
-          const done = () => {};
-          await loadAccessTokenClient(ctx, done);
-          await loadAccessTokenAccount(ctx, done);
-          await loadAccessTokenGrant(ctx, done);
-          ctx.body = { sub: ctx.oidc.account.accountId };
-        });
+if (clientCredentialsGrant) {
+  resourceMiddleware.push(async (ctx) => {
+    const value = ctx.oidc.getAccessToken({ acceptDPoP: true });
+    const dpop = await validateDpop(fapi, ctx, value);
+    const token = await fapi.ClientCredentials.find(value);
+    ctx.assert(token, new errors.InvalidToken('access token not found'));
+    ctx.oidc.entity('AccessToken', token);
+
+    if (token['x5t#S256']) {
+      const cert = getCertificate(ctx);
+      if (!cert || token['x5t#S256'] !== certificateThumbprint(cert)) {
+        throw new errors.InvalidToken('failed x5t#S256 verification');
       }
+    }
 
-      const value = ctx.oidc.getAccessToken({ acceptDPoP: true });
-      const dpop = await validateDpop(fapi, ctx, value);
-      const token = await fapi.ClientCredentials.find(value);
-      ctx.assert(token, new errors.InvalidToken('access token not found'));
-      ctx.oidc.entity('AccessToken', token);
+    await checkDpopReplay(fapi, ctx, dpop, token.clientId, errors.InvalidToken);
+    if (dpop && !token.jkt) {
+      throw new errors.InvalidToken('access token is not sender-constrained but proof of possession was provided');
+    }
+    if (token.jkt && (!dpop || token.jkt !== dpop.thumbprint)) {
+      throw new errors.InvalidToken('failed jkt verification');
+    }
 
-      if (token['x5t#S256']) {
-        const cert = getCertificate(ctx);
-        if (!cert || token['x5t#S256'] !== certificateThumbprint(cert)) {
-          throw new errors.InvalidToken('failed x5t#S256 verification');
-        }
-      }
-
-      await checkDpopReplay(fapi, ctx, dpop, token.clientId, errors.InvalidToken);
-      if (dpop && !token.jkt) {
-        throw new errors.InvalidToken('access token is not sender-constrained but proof of possession was provided');
-      }
-      if (token.jkt && (!dpop || token.jkt !== dpop.thumbprint)) {
-        throw new errors.InvalidToken('failed jkt verification');
-      }
-
-      ctx.body = { client_id: token.clientId };
-    }));
+    ctx.body = { client_id: token.clientId };
   });
+} else {
+  resourceMiddleware.push(
+    getValidateAccessToken({
+      afterFind(ctx, token) {
+        ctx.assert(token.aud === resource, new errors.InvalidToken('token audience prevents accessing the resource endpoint'));
+      },
+    }),
+    loadAccessTokenClient,
+    loadAccessTokenAccount,
+    loadAccessTokenGrant,
+    (ctx) => { ctx.body = { sub: ctx.oidc.account.accountId }; },
+  );
 }
+
+const { router } = instance(fapi);
+router.get('resource', '/resource', ...resourceMiddleware);
+router.post('resource', '/resource', ...resourceMiddleware);
 
 if (process.env.NODE_ENV === 'production') {
   fapi.proxy = true;

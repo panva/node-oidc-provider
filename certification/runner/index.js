@@ -108,6 +108,7 @@ switch (PLAN_NAME) {
     const spec = PLAN_NAME.split('-').slice(1, 3).join('').replace('-', ''); // securityprofile or messagesigning
     if (VARIANT.openid === 'plain_oauth') {
       removeOpenidScope(configuration);
+      configuration.resource.resourceUrl = new URL('/resource', configuration.resource.resourceUrl).href;
     }
     configuration.client.client_id = `2.0-${spec}-${auth}-${VARIANT.sender_constrain}-one`;
     configuration.client2.client_id = `2.0-${spec}-${auth}-${VARIANT.sender_constrain}-two`;

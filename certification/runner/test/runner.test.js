@@ -50,9 +50,12 @@ globalThis.fetch = async (input, options = {}) => {
 function run(t, scenario, setup = { plan: 'oidcc-test-plan' }) {
   const cwd = mkdtempSync(join(tmpdir(), 'oidc-provider-certification-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(join(cwd, 'certification/oidc'), { recursive: true });
-  writeFileSync(join(cwd, 'certification/oidc/plan.json'), JSON.stringify({
+  const planPath = join(cwd, 'certification', setup.plan.startsWith('fapi') ? 'fapi' : 'oidc');
+  mkdirSync(planPath, { recursive: true });
+  writeFileSync(join(planPath, 'plan.json'), JSON.stringify({
     client: { scope: 'openid profile' }, client2: { scope: 'openid profile' },
+    override: {},
+    resource: { resourceUrl: 'https://mtls.example:8444/accounts' },
   }));
   writeFileSync(join(cwd, 'preload.mjs'), preload);
   writeFileSync(join(cwd, 'requests.jsonl'), '');
@@ -88,6 +91,18 @@ function run(t, scenario, setup = { plan: 'oidcc-test-plan' }) {
 }
 
 const module = (testModule) => ({ testModule, variant: {} });
+
+it('selects the FAPI 2 resource endpoint for plain OAuth', async (t) => {
+  const plan = 'fapi2-security-profile-final-test-plan';
+  const scenario = { modules: [module('happy-flow')] };
+  for (const [openid, path] of [['plain_oauth', 'resource'], ['openid_connect', 'accounts']]) {
+    await t.test(openid, (t) => {
+      const result = run(t, scenario, { plan, openid, sender_constrain: 'mtls' });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.requests[0].configuration.resource.resourceUrl, `https://mtls.example:8444/${path}`);
+    });
+  }
+});
 
 it('runs plan modules sequentially and preserves the configured skips', (t) => {
   const result = run(t, { modules: [module('first'), module('oidcc-server-rotate-keys'), module('second')] });
