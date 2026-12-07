@@ -74,7 +74,7 @@ jobs:
           cache: 'npm'
           check-latest: true
       - run: npm clean-install
-      - run: node --test tools/dt/sync-release.test.mjs tools/check-test-focus.test.js tools/with-timeout.test.js
+      - run: node --test tools/check-test-focus.test.js tools/with-timeout.test.js
       - run: node --test certification/runner/test/runner.test.js
       - run: npm run test-ci
 
@@ -96,3 +96,4 @@ jobs:
       # builds dist/, packs it, and runs the suite against the extracted
       # tarball rather than the working tree
       - run: npm run test-dist
+      - run: node --test tools/dt/sync-release.test.mjs
