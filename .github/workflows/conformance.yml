@@ -241,7 +241,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: 'npm'
@@ -285,7 +285,7 @@ jobs:
           NODE_TLS_REJECT_UNAUTHORIZED: 0
           SETUP: ${{ toJSON(matrix.setup) }}
       - name: Run Conformance Suite
-        uses: panva/.github/.github/actions/conformance-suite@75ad63f5730195dd3e9ec22dbbf29101c99d8501 # v4
+        uses: panva/.github/.github/actions/conformance-suite@d71c8a3185bc52e7a16672506fc6d75e16e0d964 # v5
         with:
           version-override: ${{ inputs.conformance_suite_version || vars.CONFORMANCE_SUITE_VERSION || '' }}
       - name: Adjust configuration files for CI
