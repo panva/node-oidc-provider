@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [9.16.1](https://github.com/panva/node-oidc-provider/compare/v9.16.0...v9.16.1) (2026-12-07)
+
+### Fixes
+
+* respect individual ACR values ([21f3a9c](https://github.com/panva/node-oidc-provider/commit/21f3a9c6ac30d18780bafc3b4bd49c66fa6902ed))
+* **types:** type the static Client adapter ([48924b4](https://github.com/panva/node-oidc-provider/commit/48924b4be24cc0b9abb2ee2a6f8fde0167b9335b))
+
 ## [9.16.0](https://github.com/panva/node-oidc-provider/compare/v9.15.1...v9.16.0) (2026-12-01)
 
 ### Features
