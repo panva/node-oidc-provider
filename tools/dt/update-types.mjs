@@ -2,12 +2,20 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const SCHEMA_VERSION = 4;
+import {
+    DECLARATION_DIRECTORY,
+    declarationContentHash,
+    isArtifactPath,
+    isDeclarationTreePath,
+    REQUIRED_FILE_PATHS,
+    TYPES_SCHEMA_VERSION,
+} from "./declaration-files.mjs";
+
 const STATUS_SCHEMA_VERSION = 1;
-const FILE_PATHS = ["index.d.ts", "lib/helpers/grants.d.ts", "oidc-provider-tests.ts"];
 const PROVENANCE_PATTERN = /^\/\/ oidc-provider types artifact .*; schema \d+; sha256 [a-f0-9]{64}\n?/m;
 
 function fail(message) {
@@ -131,19 +139,13 @@ function dprintExecutable(repositoryDirectory) {
     return executable;
 }
 
-function canonicalContent(files) {
-    return JSON.stringify({
-        files: Object.fromEntries(FILE_PATHS.map((path) => [path, files[path]])),
-    });
-}
-
 function validateArtifact(payload, expectedProviderVersion) {
     exactKeys(
         payload,
         ["schemaVersion", "providerVersion", "hash", "files"],
         "provider types artifact",
     );
-    if (payload.schemaVersion !== SCHEMA_VERSION) {
+    if (payload.schemaVersion !== TYPES_SCHEMA_VERSION) {
         fail(`unsupported provider types schema version ${JSON.stringify(payload.schemaVersion)}`);
     }
     versionLine(payload.providerVersion, "provider types artifact");
@@ -158,12 +160,21 @@ function validateArtifact(payload, expectedProviderVersion) {
         fail("provider types artifact hash must be a lowercase hexadecimal SHA-256 digest");
     }
 
-    exactKeys(payload.files, FILE_PATHS, "provider types files");
-    for (const path of FILE_PATHS) declarationText(payload.files[path], `provider types files.${path}`);
+    const { files } = payload;
+    if (!files || typeof files !== "object" || Array.isArray(files)) fail("provider types files must be an object");
+    for (const path of REQUIRED_FILE_PATHS) {
+        if (!Object.hasOwn(files, path)) fail(`provider types files are missing ${path}`);
+    }
+    const paths = Object.keys(files);
+    if (new Set(paths.map((path) => path.toLowerCase())).size !== paths.length) {
+        fail("provider types files contain paths that differ only by case");
+    }
+    for (const path of paths) {
+        if (!isArtifactPath(path)) fail(`unmanaged provider types file: ${path}`);
+        declarationText(files[path], `provider types files.${path}`);
+    }
 
-    const actualHash = createHash("sha256")
-        .update(canonicalContent(payload.files))
-        .digest("hex");
+    const actualHash = declarationContentHash(files);
     if (actualHash !== payload.hash) {
         fail(`provider types artifact hash mismatch: expected ${payload.hash}, calculated ${actualHash}`);
     }
@@ -177,25 +188,40 @@ function artifactMetadata(payload) {
     }; schema ${payload.schemaVersion}; sha256 ${payload.hash}`;
 }
 
-function formatDeclaration(source, packageDirectory, declarationPath) {
+function formatOutputs(current, candidate, packageDirectory) {
     const repositoryDirectory = resolve(packageDirectory, "..", "..");
     const executable = dprintExecutable(repositoryDirectory);
-    const result = spawnSync(process.execPath, [executable, "fmt", "--stdin", basename(declarationPath)], {
-        cwd: repositoryDirectory,
-        encoding: "utf8",
-        input: source,
-        maxBuffer: 16 * 1024 * 1024,
-    });
-    if (result.error) {
-        fail(
-            `could not run DefinitelyTyped's dprint executable at ${executable}: ${result.error.message}. Install the repository dependencies first`,
-        );
+    const directory = mkdtempSync(join(tmpdir(), "oidc-provider-dprint-"));
+    try {
+        function writeInputs(label, inputs) {
+            return new Map([...inputs].map(([path, source]) => {
+                const target = join(directory, label, path);
+                mkdirSync(dirname(target), { recursive: true });
+                writeFileSync(target, path === "index.d.ts" ? source.replace(PROVENANCE_PATTERN, "") : source);
+                return [path, target];
+            }));
+        }
+
+        const currentFiles = writeInputs("current", current);
+        const candidateFiles = writeInputs("candidate", candidate);
+        const result = spawnSync(process.execPath, [
+            executable, "fmt", "--stdin-files", "--incremental=false", "--config-discovery=false", "--no-gitignore",
+            "--config", resolve(repositoryDirectory, ".dprint.jsonc"),
+        ], {
+            cwd: directory,
+            encoding: "utf8",
+            input: `${[...currentFiles.values(), ...candidateFiles.values()].join("\n")}\n`,
+            maxBuffer: 16 * 1024 * 1024,
+        });
+        if (result.error) throw result.error;
+        if (result.status !== 0) throw new Error(result.stderr.trim() || `dprint exited with status ${result.status}`);
+
+        return [currentFiles, candidateFiles].map((files) => (
+            new Map([...files].map(([path, target]) => [path, readFileSync(target, "utf8")]))
+        ));
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
     }
-    if (result.status !== 0) {
-        if (result.stderr) process.stderr.write(result.stderr);
-        fail(`dprint exited with status ${result.status}`);
-    }
-    return result.stdout;
 }
 
 function generateArtifact(providerDirectory) {
@@ -223,41 +249,50 @@ function renderedHash(outputs) {
     return createHash("sha256").update(JSON.stringify(Object.fromEntries(outputs))).digest("hex");
 }
 
-function renderedOutputs(outputs, packageDirectory) {
-    return new Map([...outputs].map(([path, source]) => [
-        path,
-        formatDeclaration(
-            path === "index.d.ts" ? source.replace(PROVENANCE_PATTERN, "") : source,
-            packageDirectory,
-            resolve(packageDirectory, path),
-        ),
-    ]));
-}
-
-function readOptional(path) {
-    return existsSync(path) ? readFileSync(path, "utf8") : "";
-}
-
 function safeOutput(packageDirectory, path) {
-    const normalized = path.split(sep).join("/");
-    if (!["package.json", ...FILE_PATHS].includes(normalized)) {
-        fail(`unmanaged output path: ${path}`);
-    }
+    if (path !== "package.json" && !isArtifactPath(path)) fail(`unmanaged output path: ${path}`);
     const target = resolve(packageDirectory, path);
     for (let current = target; current !== packageDirectory; current = dirname(current)) {
-        if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-            fail(`managed output must not contain a symbolic link: ${path}`);
-        }
+        const entry = lstatSync(current, { throwIfNoEntry: false });
+        if (!entry) continue;
+        if (entry.isSymbolicLink()) fail(`managed output must not contain a symbolic link: ${path}`);
+        if (current === target ? !entry.isFile() : !entry.isDirectory()) fail(`invalid managed output: ${path}`);
     }
     return target;
+}
+
+function readManagedFiles(packageDirectory, paths) {
+    const tree = resolve(packageDirectory, DECLARATION_DIRECTORY);
+    const directory = lstatSync(tree, { throwIfNoEntry: false });
+    if (directory?.isSymbolicLink()) fail(`managed output must not contain a symbolic link: ${DECLARATION_DIRECTORY}`);
+    if (directory && !directory.isDirectory()) fail(`invalid managed directory: ${DECLARATION_DIRECTORY}`);
+    const currentPaths = new Set(paths);
+    if (directory) {
+        for (const entry of readdirSync(tree, { recursive: true, withFileTypes: true })) {
+            const path = relative(packageDirectory, join(entry.parentPath, entry.name)).split(sep).join("/");
+            if (entry.isSymbolicLink()) fail(`managed output must not contain a symbolic link: ${path}`);
+            if (isDeclarationTreePath(path)) currentPaths.add(path);
+        }
+    }
+    if (new Set([...currentPaths].map((path) => path.toLowerCase())).size !== currentPaths.size) {
+        fail("managed outputs contain paths that differ only by case");
+    }
+    const files = new Map();
+    for (const path of [...currentPaths].sort()) {
+        const target = safeOutput(packageDirectory, path);
+        try {
+            files.set(path, readFileSync(target, "utf8"));
+        } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+        }
+    }
+    return files;
 }
 
 const parsed = parseArguments(process.argv.slice(2));
 const { artifactPath, mode, providerDirectory } = parsed;
 const packageDirectory = realpathSync(parsed.packageDirectory);
-const indexPath = safeOutput(packageDirectory, "index.d.ts");
 const packagePath = safeOutput(packageDirectory, "package.json");
-for (const path of FILE_PATHS) safeOutput(packageDirectory, path);
 const typesPackage = readJson(packagePath, "@types package.json");
 
 if (typesPackage.name !== "@types/oidc-provider") {
@@ -287,28 +322,20 @@ if (mode === "check" && lineComparison !== 0) {
     );
 }
 
-const candidateOutputs = new Map(FILE_PATHS.map((path) => [
-    path,
-    path === "index.d.ts"
-        ? formatDeclaration(`${artifactMetadata(artifact)}\n${artifact.files[path]}`, packageDirectory, indexPath)
-        : artifact.files[path],
-]));
-const exactOutputs = new Map(
-    [...candidateOutputs].map(([path, contents]) => [resolve(packageDirectory, path), contents]),
-);
-const currentOutputs = new Map(
-    [...candidateOutputs].map(([path]) => [path, readOptional(resolve(packageDirectory, path))]),
-);
-const currentRendered = renderedOutputs(currentOutputs, packageDirectory);
-const candidateRendered = renderedOutputs(candidateOutputs, packageDirectory);
-const renderedChanges = [...candidateRendered]
-    .filter(([path, contents]) => currentRendered.get(path) !== contents)
-    .map(([path]) => path);
-const declarationChanges = renderedChanges.filter((path) => path === "index.d.ts" || path.endsWith(".d.ts"));
-const testChanges = renderedChanges.filter((path) => !declarationChanges.includes(path));
+const candidateOutputs = new Map(Object.keys(artifact.files).sort().map((path) => [path, artifact.files[path]]));
+const currentOutputs = readManagedFiles(packageDirectory, candidateOutputs.keys());
+let currentRendered;
+let candidateRendered;
+try {
+    [currentRendered, candidateRendered] = formatOutputs(currentOutputs, candidateOutputs, packageDirectory);
+} catch (error) {
+    fail(`could not format declarations with DefinitelyTyped's dprint: ${error.message}`);
+}
+const managedPaths = [...new Set([...candidateOutputs.keys(), ...currentOutputs.keys()])].sort();
+const renderedChanges = managedPaths.filter((path) => currentRendered.get(path) !== candidateRendered.get(path));
 const reasons = [];
-if (declarationChanges.length) reasons.push("declarations");
-if (testChanges.length) reasons.push("tests");
+if (renderedChanges.some((path) => path.endsWith(".d.ts"))) reasons.push("declarations");
+if (renderedChanges.includes("oidc-provider-tests.ts")) reasons.push("tests");
 if (providerLine.major > typesLine.major) reasons.push("major-version");
 
 const olderTrackedLine = lineComparison < 0;
@@ -317,17 +344,15 @@ const warning = olderTrackedLine
     ? `oidc-provider ${artifact.providerVersion} is older than the tracked @types/oidc-provider ${typesLine.major}.${typesLine.minor}.x line; skipping`
     : undefined;
 
-if (updateRequired) {
-    const candidateVersion = targetTypesVersion(providerLine);
-    if (typesPackage.version !== candidateVersion) {
-        exactOutputs.set(packagePath, `${JSON.stringify({ ...typesPackage, version: candidateVersion }, null, 4)}\n`);
-    }
+const outputs = new Map(candidateRendered);
+outputs.set("index.d.ts", `${artifactMetadata(artifact)}\n${candidateRendered.get("index.d.ts")}`);
+outputs.set("oidc-provider-tests.ts", candidateOutputs.get("oidc-provider-tests.ts"));
+const changed = managedPaths.filter((path) => currentOutputs.get(path) !== outputs.get(path));
+const candidateVersion = targetTypesVersion(providerLine);
+if (updateRequired && typesPackage.version !== candidateVersion) {
+    outputs.set("package.json", `${JSON.stringify({ ...typesPackage, version: candidateVersion }, null, 4)}\n`);
+    changed.push("package.json");
 }
-const changedFiles = updateRequired
-    ? [...exactOutputs]
-        .filter(([path, contents]) => readOptional(path) !== contents)
-        .map(([path]) => relative(packageDirectory, path).split(sep).join("/"))
-    : [];
 
 if (mode === "status") {
     const status = {
@@ -338,7 +363,7 @@ if (mode === "status") {
         typesVersion: typesPackage.version,
         currentHash: renderedHash(currentRendered),
         candidateHash: renderedHash(candidateRendered),
-        changedFiles,
+        changedFiles: updateRequired ? changed : [],
     };
     if (warning !== undefined) status.warning = warning;
     process.stdout.write(`${JSON.stringify(status)}\n`);
@@ -350,25 +375,20 @@ if (mode === "status") {
         process.exit(0);
     }
 
-    const changed = [...exactOutputs].filter(([path, contents]) => readOptional(path) !== contents);
     if (!changed.length) {
         console.log("oidc-provider declaration mirrors are up to date.");
     } else if (mode === "check") {
-        fail(
-            `declaration mirrors are not up to date: ${
-                changed.map(([path]) => relative(packageDirectory, path).split(sep).join("/")).join(", ")
-            }`,
-        );
+        fail(`declaration mirrors are not up to date: ${changed.join(", ")}`);
     } else {
-        for (const [path] of changed) safeOutput(packageDirectory, relative(packageDirectory, path));
-        for (const [path, contents] of changed) {
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, contents);
+        const targets = changed.map((path) => [path, safeOutput(packageDirectory, path)]);
+        for (const [path, target] of targets) {
+            if (outputs.has(path)) {
+                mkdirSync(dirname(target), { recursive: true });
+                writeFileSync(target, outputs.get(path));
+            } else {
+                rmSync(target);
+            }
         }
-        console.log(
-            `Updated oidc-provider declaration mirrors: ${
-                changed.map(([path]) => relative(packageDirectory, path).split(sep).join("/")).join(", ")
-            }.`,
-        );
+        console.log(`Updated oidc-provider declaration mirrors: ${changed.join(", ")}.`);
     }
 }

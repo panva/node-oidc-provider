@@ -49,6 +49,7 @@ describe("sync-release command entrypoint", () => {
                     mkdirSync(sourceDirectory);
                     const script = join(sourceDirectory, "sync-release.mjs");
                     copyFileSync(join(toolDirectory, "sync-release.mjs"), script);
+                    copyFileSync(join(toolDirectory, "declaration-files.mjs"), join(sourceDirectory, "declaration-files.mjs"));
                     let entryPath = script;
                     if (entry === "file symlink") {
                         entryPath = join(directory, "sync-release.mjs");
@@ -156,6 +157,7 @@ describe("sync-release argument and status validation", () => {
                 mkdirSync(scriptDirectory, { recursive: true });
                 const script = join(scriptDirectory, "sync-release.mjs");
                 copyFileSync(join(toolDirectory, "sync-release.mjs"), script);
+                copyFileSync(join(toolDirectory, "declaration-files.mjs"), join(scriptDirectory, "declaration-files.mjs"));
                 const portable = await import(pathToFileURL(script).href);
                 assert.throws(
                     () =>
@@ -239,6 +241,11 @@ describe("sync-release argument and status validation", () => {
         assert.deepEqual(validateStatus(value, "9.12.3"), value);
     });
 
+    it("accepts added and removed declaration tree paths through the status contract", () => {
+        const value = status({ changedFiles: ["declarations/new.d.ts", "declarations/nested/old.d.ts", "index.d.ts"] });
+        assert.deepEqual(validateStatus(value, "9.12.3"), value);
+    });
+
     for (
         const [label, value, pattern] of [
             ["invalid JSON", "not-json", /invalid JSON/],
@@ -255,6 +262,10 @@ describe("sync-release argument and status validation", () => {
                 "scripts/sync-release.mjs",
                 "scripts/sync-release.test.mjs",
                 "scripts/README.md",
+                "declarations/../index.d.ts",
+                "declarations/nested\\one.d.ts",
+                "declarations/nested/script.js",
+                "lib/unsupported.d.ts",
             ].map((path) => [path, status({ changedFiles: [path] }), /safe package-relative/]),
             ["duplicate path", status({ changedFiles: ["index.d.ts", "index.d.ts"] }), /duplicates/],
             [
@@ -527,6 +538,7 @@ function orchestrationFixture({
                 if (["bundle", "partial-bundle", "symlink", "directory"].includes(downloadLayout)) {
                     for (
                         const entry of [
+                            "declaration-files.mjs",
                             "update-types.mjs",
                             "update-types.test.mjs",
                             "sync-release.mjs",
@@ -786,12 +798,19 @@ describe("sync-release worktree lifecycle", () => {
 
     it("reuses an existing matching prepared local branch", (t) => {
         t.mock.method(console, "log", () => {});
-        const fixture = orchestrationFixture({ branchExists: true });
+        const fixture = orchestrationFixture({
+            branchExists: true,
+            statusOverrides: { changedFiles: ["declarations/nested/new.d.ts", "index.d.ts"] },
+        });
         try {
             const result = synchronize(fixture.options, fixture.execute);
             assert.equal(result.branch, "oidc-provider-v9.12.3");
             assert.equal(fixture.calls.some(({ args }) => args.includes("switch")), false);
             assert.equal(fixture.calls.some(({ args }) => args.includes("commit")), false);
+            const stage = fixture.calls.findIndex(({ args, command }) => command === "git" && args[2] === "add");
+            const compare = fixture.calls.findIndex(({ args }) => args.includes("--cached") && args.includes("--quiet"));
+            const restore = fixture.calls.findIndex(({ args, command }) => command === "git" && args[2] === "restore");
+            assert.ok(stage !== -1 && compare > stage && restore > compare);
             assert.ok(
                 fixture.calls.some(({ args }) =>
                     args.some((argument) => argument === "upstream/master...oidc-provider-v9.12.3")

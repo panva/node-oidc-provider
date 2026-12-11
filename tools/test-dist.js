@@ -106,8 +106,11 @@ try {
   ]) {
     if (!contents.includes(required)) throw new Error(`packed package is missing ${required}`);
   }
-  if (contents.includes("types")) {
-    throw new Error("source-only declaration templates must not be included in the package");
+  if (
+    contents.includes("types")
+    || readdirSync(join(packed, "lib"), { recursive: true }).some((file) => /\.d\.[cm]?ts$/.test(file))
+  ) {
+    throw new Error("the DefinitelyTyped declarations must not be included in the package");
   }
 
   const sourceManifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

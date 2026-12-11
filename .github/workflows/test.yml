@@ -44,6 +44,7 @@ jobs:
       - run: npm clean-install
       - run: npm run lint
       - run: node docs/update-configuration.js --check
+      - run: npm run test:types
       # lib/views is generated from tools/views/*.eta; fail if it was not
       # regenerated alongside a template change
       - run: npm run build:views

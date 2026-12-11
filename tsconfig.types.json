@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmitOnError": true,
+    "module": "nodenext",
+    "outDir": "./node_modules/.cache/oidc-provider-types",
+    "rootDir": ".",
+    "strict": true,
+    "skipLibCheck": true,
+    "stripInternal": true,
+    "target": "es2022",
+    "types": ["node"]
+  },
+  "files": ["types/index.ts", "types/native-grants.ts"]
+}

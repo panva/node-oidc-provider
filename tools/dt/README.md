@@ -1,18 +1,18 @@
 # oidc-provider DefinitelyTyped release handoff
 
-The provider owns the release synchronization tools in `tools/dt` and all
-of its declaration sources and TypeScript tests in `types`. The schema 4 artifact
-contains the complete `index.d.ts`, grant helper declarations, and DT test suite.
-The updater replaces the complete declaration files; no declaration regions are
-maintained separately in DT. Synchronization tools stay in provider and the
-downloaded release bundle. DT package metadata and compiler/publishing
-configuration remain in DT; the updater manages the package version.
+The provider owns the release synchronization tools in `tools/dt`, the source
+annotations in `lib`, and the TypeScript tests in `types`. The schema 5 artifact
+contains `index.d.ts`, `lib/helpers/grants.d.ts`, the supporting declarations
+under `declarations/`, and the DT test suite. Each release replaces the managed
+declaration tree and removes stale generated declarations. Synchronization tools
+stay in provider and the downloaded release bundle. DT owns the package metadata
+and compiler and publishing configuration. The updater manages the package version.
 
 ## Provider development
 
-Edit and commit declaration templates and tests in the provider's `types/`
-directory alongside the runtime change. Regenerate provider documentation as
-described in [the declaration source guide](https://github.com/panva/node-oidc-provider/blob/main/types/README.md).
+Update the annotations alongside the runtime change and check the generated
+declarations with `npm run test:types`. See the
+[declaration source guide](https://github.com/panva/node-oidc-provider/blob/main/types/README.md).
 
 Do not synchronize or commit a sibling DefinitelyTyped checkout during provider
 development, even when it is available and writable. Unreleased provider changes
@@ -33,7 +33,7 @@ uploads `oidc-provider-types-vX.Y.Z` and prints the handoff commands in the job
 summary. The workflow does not commit or submit changes to DT.
 
 For the requested DT synchronization, download that complete artifact. It
-contains exactly `oidc-provider-types.json`,
+contains exactly `oidc-provider-types.json`, `declaration-files.mjs`,
 `update-types.mjs`, `update-types.test.mjs`, `sync-release.mjs`,
 `sync-release.test.mjs`, and `README.md`. Run its portable helper against your DT
 checkout:
@@ -66,8 +66,8 @@ bundle. It does not depend on scripts in DT. A required update runs:
 - dprint over `types/oidc-provider`;
 - `pnpm test oidc-provider`.
 
-The updater's reported file list must exactly match Git, and every change must
-remain within the fixed managed files in `types/oidc-provider`. Successful
+The updater's reported additions, edits, and removals must exactly match Git, and
+every change must remain within the managed paths in `types/oidc-provider`. Successful
 preparation leaves one local commit on `oidc-provider-vX.Y.Z`, titled
 `[oidc-provider] sync declarations for vX.Y.Z`, and removes the temporary
 worktree. Inspect and submit the branch using the commands printed by the
@@ -119,16 +119,17 @@ skipped. Exact `--check` additionally verifies provenance and the provider/DT
 major/minor version lines.
 
 The updater requires an explicit absolute `--package-dir` path. It validates
-the exact schema, provider version, and SHA-256 hash before writing. It accepts
-only the fixed managed file list and refuses symbolic links in output paths.
-The artifact includes the entire declaration index, so synchronization does not
-require region markers or declarations from the target checkout. Changes to any
-DT declaration, including formerly unmanaged types, are detected and replaced
-from the provider sources.
+the exact schema, provider version, and SHA-256 hash of path-sorted files before
+writing. The managed paths are `index.d.ts`, `lib/helpers/grants.d.ts`,
+`oidc-provider-tests.ts`, `package.json`, and the `.d.ts` files under
+`declarations/`. Symbolic links are rejected in managed paths. Declare the full
+release tree in the artifact so obsolete files in the supporting declaration
+directory can be identified and removed.
 
-The updater uses only Node.js built-ins and the dprint installation from the DT
-repository. It adds artifact provenance and formats `index.d.ts`, then copies the grant
-helper declaration and canonical TypeScript tests byte-for-byte. Install DT's dependencies before running it.
+The updater uses Node.js built-ins and the dprint installation from the DT
+repository. It formats all generated declarations, adds artifact provenance to
+`index.d.ts`, and copies the canonical TypeScript tests byte-for-byte. Install
+DT's dependencies before running it.
 
 The updater integration checks read the supplied DT package as a baseline and
 apply changes only to temporary copies. To test development sources without

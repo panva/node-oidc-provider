@@ -1,24 +1,16 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { parse } from '@babel/parser';
 
-import events from '../types/events.js';
+import eventDocumentation from '../types/events.js';
 
-export const TYPES_SCHEMA_VERSION = 4;
+import { DECLARATION_DIRECTORY } from '../tools/dt/declaration-files.mjs';
+import { reachableDeclarations } from '../tools/dt/emit-types.mjs';
 
 const parserOptions = {
   plugins: ['typescript'],
   sourceType: 'module',
 };
-
-const configurationUrl = new URL('../types/configuration.d.ts', import.meta.url);
-const providerUrl = new URL('../types/provider.d.ts', import.meta.url);
-const relatedUrl = new URL('../types/related.d.ts', import.meta.url);
-const grantsUrl = new URL('../types/lib/helpers/grants.d.ts', import.meta.url);
-const clientAuthMethodsUrl = new URL('../types/client-auth.d.ts', import.meta.url);
-const oidcContextUrl = new URL('../types/oidc-context.d.ts', import.meta.url);
-const indexUrl = new URL('../types/index.d.ts', import.meta.url);
 
 function visit(value, callback, ancestors = []) {
   if (Array.isArray(value)) {
@@ -148,35 +140,31 @@ function markerRecords(source) {
   );
 }
 
-function withoutTemplateHeader(source) {
-  return source.replace(/^\/\*\*[\s\S]*?\*\/\n+/, '');
-}
-
-export function readConfigurationContract(
-  source = readFileSync(configurationUrl, 'utf8'),
-) {
+export function readConfigurationContract(source) {
   source = source.replaceAll('\r\n', '\n');
   const ast = parse(source, parserOptions);
   const properties = [];
   const aliases = new Map();
   const ownerDependencies = new Map();
   const unionOwners = new Set();
+  // Public interfaces extend the source shapes in the declaration entry point.
+  const ownerName = (node) => node?.id.name.replace(/Shape$/, '');
 
   visit(ast.program, (node, _parent, ancestors) => {
     if (node.type === 'TSPropertySignature' && node.typeAnnotation?.typeAnnotation) {
       const owner = ancestors.findLast((ancestor) => (
         ancestor.type === 'TSInterfaceDeclaration' || ancestor.type === 'TSTypeAliasDeclaration'
       ));
-      properties.push({ node, owner: owner?.id.name });
+      properties.push({ node, owner: ownerName(owner) });
     } else if (node.type === 'TSTypeAliasDeclaration') {
-      aliases.set(node.id.name, node.typeAnnotation);
+      aliases.set(ownerName(node), node.typeAnnotation);
     }
   });
   properties.sort((left, right) => left.node.start - right.node.start);
 
   visit(ast.program, (node) => {
     if (node.type === 'TSInterfaceDeclaration') {
-      ownerDependencies.set(node.id.name, new Set((node.extends ?? [])
+      ownerDependencies.set(ownerName(node), new Set((node.extends ?? [])
         .filter(({ expression }) => expression.type === 'Identifier')
         .map(({ expression }) => expression.name)));
     } else if (node.type === 'TSTypeAliasDeclaration') {
@@ -188,8 +176,8 @@ export function readConfigurationContract(
           dependencies.add(child.typeName.name);
         }
       });
-      ownerDependencies.set(node.id.name, dependencies);
-      if (containsUnion) unionOwners.add(node.id.name);
+      ownerDependencies.set(ownerName(node), dependencies);
+      if (containsUnion) unionOwners.add(ownerName(node));
     }
   });
 
@@ -346,7 +334,7 @@ export function readConfigurationContract(
 }
 
 export function renderConfigurationContract(source, documentationByPath, renderDocumentation) {
-  return withoutTemplateHeader(source)
+  return source
     .replace(
       /^([ \t]*)\/\/ @configuration-(?:path|docs) ([^\s]+)[ \t]*$/gm,
       (_match, indentation, path) => {
@@ -446,140 +434,91 @@ export function renderConfigurationJSDoc(entry, indentation, sourceBase) {
   return lines.map((line) => `${indentation}${line}`).join('\n');
 }
 
-function listenerType(event) {
-  return `(${event.arguments.map(([name, type]) => `${name}: ${type}`).join(', ')}) => void`;
-}
+const optionMarkers = new Map([
+  ['ConfigurationOption', ['path']],
+  ['ConfigurationOptionDocumentation', ['docs']],
+  ['DynamicConfigurationOption', ['path', 'dynamic']],
+]);
 
-function eventMapInterface() {
-  const mapped = events.filter(({ mapped }) => mapped);
-  if (!mapped.length) return '';
-
-  const lines = ['interface ProviderAdditionalEventMap {'];
-  for (const event of mapped) {
-    lines.push(`    ${JSON.stringify(event.name)}: ${listenerType(event)};`);
-  }
-  lines.push('}');
-  return lines.join('\n');
-}
-
-function eventListenerOverloads() {
-  const methods = ['addListener', 'on', 'once', 'prependListener', 'prependOnceListener'];
-  const explicit = events.filter(({ mapped }) => !mapped);
-  const lines = ['// tslint:disable:unified-signatures'];
-
-  for (const method of methods) {
-    for (const event of explicit) {
-      lines.push(
-        `${method}(event: ${JSON.stringify(event.name)}, listener: ${listenerType(event)}): this;`,
-      );
+export function configurationProperties(source, { unwrap = true } = {}) {
+  const edits = [];
+  visit(parse(source, parserOptions).program, (node) => {
+    if (node.type !== 'TSPropertySignature') return;
+    const type = node.typeAnnotation?.typeAnnotation;
+    if (type?.type !== 'TSTypeReference') return;
+    const markers = optionMarkers.get(type.typeName.name);
+    if (!markers) return;
+    const [path, value] = type.typeArguments?.params ?? [];
+    if (type.typeArguments?.params.length !== 2 || path?.literal?.type !== 'StringLiteral') {
+      throw new TypeError(`Expected an option path and type on ${propertyName(node)}`);
     }
-    lines.push(
-      `${method}<Event extends keyof ProviderAdditionalEventMap>(`,
-      '    event: Event,',
-      '    listener: ProviderAdditionalEventMap[Event],',
-      '): this;',
-    );
-  }
-
-  lines.push('// tslint:enable:unified-signatures');
-  return lines.join('\n');
-}
-
-export function renderProviderContract() {
-  const source = readFileSync(providerUrl, 'utf8').replaceAll('\r\n', '\n');
-  const begin = '    // @generate-event-listener-overloads begin';
-  const end = '    // @generate-event-listener-overloads end';
-  const beginIndex = source.indexOf(begin);
-  const endIndex = source.indexOf(end);
-  if (beginIndex === -1 || endIndex === -1 || endIndex <= beginIndex) {
-    throw new TypeError('Provider contract must contain one event-listener overload directive');
-  }
-  if (source.indexOf(begin, beginIndex + begin.length) !== -1 || source.indexOf(end, endIndex + end.length) !== -1) {
-    throw new TypeError('Provider contract contains duplicate event-listener overload directives');
-  }
-
-  const directiveEnd = source.indexOf('\n', endIndex);
-  const overloads = eventListenerOverloads().split('\n').map((line) => `    ${line}`).join('\n');
-  const rendered = `${source.slice(0, beginIndex)}${overloads}${source.slice(directiveEnd)}`;
-  const ast = parse(rendered, parserOptions);
-  const wrapper = ast.program.body
-    .map((node) => node.type === 'ExportNamedDeclaration' ? node.declaration : node)
-    .find((node) => node?.type === 'ClassDeclaration' && node.id?.name === 'ProviderExtensibilityContract');
-  if (!wrapper) throw new TypeError('Provider contract wrapper class was not found');
-
-  const body = rendered.slice(wrapper.body.start + 1, wrapper.body.end - 1).trim();
-  return body.split('\n').map((line) => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-}
-
-export function readRelatedContract() {
-  const source = withoutTemplateHeader(
-    readFileSync(relatedUrl, 'utf8').replaceAll('\r\n', '\n'),
-  ).trim();
-  parse(source, parserOptions);
-  return source;
-}
-
-export function readClientAuthMethodsContract() {
-  const source = withoutTemplateHeader(
-    readFileSync(clientAuthMethodsUrl, 'utf8').replaceAll('\r\n', '\n'),
-  ).trim();
-  parse(source, parserOptions);
-  return source;
-}
-
-export function readOIDCContextContract() {
-  const source = withoutTemplateHeader(
-    readFileSync(oidcContextUrl, 'utf8').replaceAll('\r\n', '\n'),
-  ).trim();
-  parse(source, parserOptions);
-  return source;
-}
-
-export function readGrantHelperContract() {
-  const source = readFileSync(grantsUrl, 'utf8').replaceAll('\r\n', '\n');
-  parse(source, parserOptions);
-  return source;
-}
-
-export function renderIndexDeclaration(fragments, template = readFileSync(indexUrl, 'utf8')) {
-  const names = ['contracts', 'providerMembers', 'relatedContracts', 'clientAuthMethods', 'oidcContext'];
-  const remaining = new Set(names);
-  const source = withoutTemplateHeader(template.replaceAll('\r\n', '\n'));
-  const rendered = source.replace(/^([\t ]*)\/\/ @generate ([^\s]+)[\t ]*$/gm, (_directive, indentation, name) => {
-    if (!names.includes(name)) throw new TypeError(`unknown declaration directive ${name}`);
-    if (!remaining.delete(name)) throw new TypeError(`duplicate declaration directive ${name}`);
-    if (typeof fragments[name] !== 'string' || !fragments[name].trim()) {
-      throw new TypeError(`missing declaration fragment ${name}`);
-    }
-    return fragments[name].trim().split('\n').map((line) => line ? `${indentation}${line}` : '').join('\n');
+    const lineStart = source.lastIndexOf('\n', node.start) + 1;
+    const indentation = source.slice(lineStart, node.start);
+    if (indentation.trim()) throw new TypeError(`Expected ${path.literal.value} on its own line`);
+    const comments = markers.map((kind) => `${indentation}// @configuration-${kind} ${path.literal.value}\n`).join('');
+    edits.push([lineStart, lineStart, comments]);
+    if (unwrap) edits.push([type.start, value.start, ''], [value.end, type.end, '']);
   });
-  if (remaining.size) throw new TypeError(`missing declaration directives: ${[...remaining].join(', ')}`);
-  if (/^[\t ]*\/\/ @generate\b/m.test(rendered)) throw new TypeError('invalid declaration directive');
-  parse(rendered, parserOptions);
-  return `${rendered.trim()}\n`;
-}
-
-export function readTypeReleaseFiles(index) {
-  const files = {
-    'index.d.ts': index,
-    'lib/helpers/grants.d.ts': readGrantHelperContract(),
-    'oidc-provider-tests.ts': readFileSync(new URL('../types/oidc-provider-tests.ts', import.meta.url), 'utf8'),
-  };
-  for (const path of Object.keys(files)) {
-    files[path] = files[path].replaceAll('\r\n', '\n');
+  for (const [start, end, text] of edits.sort((left, right) => right[0] - left[0])) {
+    source = source.slice(0, start) + text + source.slice(end);
   }
-  parse(files['oidc-provider-tests.ts'], parserOptions);
-  return files;
+  return source;
 }
 
-export function renderEventMapContract() {
-  return eventMapInterface();
+export function readProviderEvents(source) {
+  const eventMap = parse(source, parserOptions).program.body.find(({ declaration }) => (
+    declaration?.type === 'TSTypeAliasDeclaration' && declaration.id.name === 'ProviderEventArguments'
+  ))?.declaration.typeAnnotation;
+  if (eventMap?.type !== 'TSTypeLiteral') throw new TypeError('Expected ProviderEventArguments to be an object type');
+  const eventArguments = new Map(eventMap.members.map((member) => {
+    const name = member.key.value;
+    const tuple = member.typeAnnotation?.typeAnnotation;
+    if (typeof name !== 'string' || tuple?.type !== 'TSTupleType') throw new TypeError('Expected a named event with a tuple of arguments');
+    const args = tuple.elementTypes.map((arg) => {
+      if (arg.type !== 'TSNamedTupleMember') throw new TypeError(`Expected named arguments for ${name}`);
+      return [`${arg.label.name}${arg.optional ? '?' : ''}`, source.slice(arg.elementType.start, arg.elementType.end)];
+    });
+    return [name, args];
+  }));
+  const names = new Set(eventDocumentation.map(({ name }) => name));
+  for (const name of eventArguments.keys()) {
+    if (!names.has(name)) throw new TypeError(`missing documentation for event ${name}`);
+  }
+  return eventDocumentation.map((event) => ({ ...event, arguments: eventArguments.get(event.name) }));
 }
 
-export function renderEventsDocumentation() {
+export function readTypeReleaseFiles(declarations) {
+  const index = 'types/index.d.ts';
+  const grants = 'types/native-grants.d.ts';
+  // Keep the compiler's declaration syntax and relax only DT's handwritten-style rules here.
+  const generatedRules = [
+    '@definitelytyped/no-import-default-of-export-equals',
+    '@definitelytyped/no-single-element-tuple-type',
+    '@definitelytyped/prefer-declare-function',
+    '@definitelytyped/redundant-undefined',
+    '@definitelytyped/strict-export-declare-modifiers',
+    '@typescript-eslint/consistent-type-definitions',
+    '@typescript-eslint/no-empty-interface',
+    '@typescript-eslint/no-invalid-void-type',
+    'jsdoc/check-tag-names',
+  ];
+  const generated = `/* eslint-disable ${generatedRules.join(', ')} */\n`;
+  const files = Object.fromEntries([...reachableDeclarations(declarations, [index, grants])].map(([path, text]) => {
+    const grantOverloads = path === 'lib/helpers/grant_source.d.ts'
+      ? '/* eslint-disable @definitelytyped/no-unnecessary-generics */\n'
+      : '';
+    return [`${DECLARATION_DIRECTORY}/${path}`, generated + grantOverloads + text.replaceAll('\r\n', '\n')];
+  }));
+  files['index.d.ts'] = 'export { default } from "./declarations/types/index.js";\nexport * from "./declarations/types/index.js";\n';
+  files['lib/helpers/grants.d.ts'] = 'export * from "../../declarations/types/native-grants.js";\n';
+  files['oidc-provider-tests.ts'] = readFileSync(new URL('../types/oidc-provider-tests.ts', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  return Object.fromEntries(Object.keys(files).sort().map((path) => [path, files[path]]));
+}
+
+export function renderEventsDocumentation(events) {
   const rows = events.map((event) => [
     `\`${event.name}\``,
-    `\`(${event.arguments.map(([name, , documentationName]) => documentationName ?? name).join(', ')})\``,
+    `\`(${event.arguments.map(([name]) => event.parameterNames[name] ?? name).join(', ')})\``,
     `... ${event.description}`,
   ]);
   const headers = ['event name', 'event handler function parameters', 'Emitted ..'];
@@ -609,7 +548,7 @@ External type definitions are available via [DefinitelyTyped](https://npmjs.com/
 `;
 }
 
-export function validateEvents() {
+export function validateEvents(events) {
   const names = new Set();
   for (const [index, event] of events.entries()) {
     if (!event || typeof event !== 'object') throw new TypeError(`event ${index} must be an object`);
@@ -623,8 +562,4 @@ export function validateEvents() {
     if (typeof event.mapped !== 'boolean') throw new TypeError(`event ${event.name} has an invalid mapped flag`);
   }
   return names;
-}
-
-export function contentHash(payload) {
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }

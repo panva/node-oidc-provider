@@ -1022,11 +1022,7 @@ _**default value**_:
 ```ts
 async function useGrantedResource(
   _ctx: KoaContextWithOIDC,
-  _source: | AuthorizationCode
-        | RefreshToken
-        | DeviceCode
-        | BackchannelAuthenticationRequest
-        | PreAuthorizedCode,
+  _source: AuthorizationCode | RefreshToken | DeviceCode | BackchannelAuthenticationRequest | PreAuthorizedCode,
 ): Promise<boolean> {
   return false;
 }
@@ -1122,10 +1118,7 @@ _**recommendation**_: Use `return undefined` when the accountId cannot be determ
 
 _**default value**_:
 ```ts
-async function processLoginHint(
-  ctx: KoaContextWithOIDC,
-  loginHint?: string,
-): Promise<string | undefined> { /* implementation required */ }
+async function processLoginHint(ctx: KoaContextWithOIDC, loginHint?: string): Promise<string | undefined> { /* implementation required */ }
 ```
 
 #### processLoginHintToken
@@ -1145,10 +1138,7 @@ _**recommendation**_: Use `return undefined` when the accountId cannot be determ
 
 _**default value**_:
 ```ts
-async function processLoginHintToken(
-  ctx: KoaContextWithOIDC,
-  loginHintToken?: string,
-): Promise<string | undefined> { /* implementation required */ }
+async function processLoginHintToken(ctx: KoaContextWithOIDC, loginHintToken?: string): Promise<string | undefined> { /* implementation required */ }
 ```
 
 #### triggerAuthenticationDevice
@@ -1205,10 +1195,7 @@ _**recommendation**_: Use `return undefined` when a binding_message is not requi
 
 _**default value**_:
 ```ts
-async function validateBindingMessage(
-  ctx: KoaContextWithOIDC,
-  bindingMessage?: string,
-): Promise<void> {
+async function validateBindingMessage(ctx: KoaContextWithOIDC, bindingMessage?: string): Promise<void> {
   if (bindingMessage?.match(/^[a-zA-Z0-9-._+/!?#]{1,20}$/) === null) {
     throw new errors.InvalidBindingMessage(
       'the binding_message value, when provided, needs to be 1 - 20 characters in length and use only a basic set of characters (matching the regex: ^[a-zA-Z0-9-._+/!?#]{1,20}$ )',
@@ -1232,10 +1219,7 @@ _**recommendation**_: Use `return undefined` when a request_context is not requi
 
 _**default value**_:
 ```ts
-async function validateRequestContext(
-  ctx: KoaContextWithOIDC,
-  requestContext?: string,
-): Promise<void> { /* implementation required */ }
+async function validateRequestContext(ctx: KoaContextWithOIDC, requestContext?: string): Promise<void> { /* implementation required */ }
 ```
 
 #### verifyUserCode
@@ -1612,11 +1596,7 @@ Specifies the FAPI profile version that shall be applied for security policy enf
 
 _**type**_:
 ```ts
-| FapiProfile
-| ((
-    ctx: KoaContextWithOIDC,
-    client: Client,
-) => FapiProfile | undefined)
+FapiProfile | ((ctx: KoaContextWithOIDC, client: Client) => FapiProfile | undefined)
 ```
 
 </details>
@@ -1681,11 +1661,7 @@ Optional callback to identify the original resource indicator of a resource-boun
 
 _**type**_:
 ```ts
-(
-    ctx: KoaContextWithOIDC,
-    token: AccessToken,
-    client: Client,
-) => CanBePromise<string | undefined>
+(ctx: KoaContextWithOIDC, token: AccessToken, client: Client) => CanBePromise<string | undefined>
 ```
 
 </details>
@@ -1816,9 +1792,7 @@ Specifies a helper function that shall be invoked to retrieve the client certifi
 
 _**default value**_:
 ```ts
-function getCertificate(
-  ctx: KoaContextWithOIDC,
-): crypto.X509Certificate | string | undefined { /* implementation required */ }
+function getCertificate(ctx: KoaContextWithOIDC): crypto.X509Certificate | string | undefined { /* implementation required */ }
 ```
 
 #### selfSignedTlsClientAuth
@@ -1954,8 +1928,7 @@ Specifies whether a registration access token shall be issued upon successful cl
 
 _**default value**_:
 ```ts
-const issueRegistrationAccessToken: | boolean
-| ((ctx: KoaContextWithOIDC) => CanBePromise<boolean>) = true;
+const issueRegistrationAccessToken: boolean | ((ctx: KoaContextWithOIDC) => CanBePromise<boolean>) = true;
 ```
 <a id="issue-registration-access-token-to-determine-if-a-registration-access-token-should-be-issued-dynamically"></a><details><summary>Example: (Click to expand) To determine if a registration access token should be issued dynamically.</summary><br>
 
@@ -1987,10 +1960,7 @@ ctx.oidc.entities.RegistrationAccessToken.policies = ['update-policy'];
 _**type**_:
 ```ts
 {
-    [name: string]: (
-        ctx: KoaContextWithOIDC,
-        metadata: ClientMetadata,
-    ) => CanBePromise<undefined | void>;
+    [name: string]: (ctx: KoaContextWithOIDC, metadata: ClientMetadata) => CanBePromise<undefined | void>;
 }
 ```
 <a id="policies-to-define-registration-and-registration-management-policies"></a><details><summary>Example: (Click to expand) To define registration and registration management policies.</summary><br>
@@ -2004,7 +1974,7 @@ To define policy functions configure `features.registration` to be an object lik
   enabled: true,
   initialAccessToken: true, // to enable adapter-backed initial access tokens
   policies: {
-    'my-policy': function (ctx, properties) {
+    ['my-policy']: function (ctx, properties) {
       // @param ctx - koa request context
       // @param properties - the client properties which are about to be validated
       // example of setting a default
@@ -2018,7 +1988,7 @@ To define policy functions configure `features.registration` to be an object lik
         throw new errors.InvalidClientMetadata('validation error message');
       }
     },
-    'my-policy-2': async function (ctx, properties) {},
+    ['my-policy-2']: async function (ctx, properties) {},
   },
 }
 ```
@@ -2078,8 +2048,7 @@ Supported values include:
 
 _**default value**_:
 ```ts
-const rotateRegistrationAccessToken: | boolean
-| ((ctx: KoaContextWithOIDC) => CanBePromise<boolean>) = true;
+const rotateRegistrationAccessToken: boolean | ((ctx: KoaContextWithOIDC) => CanBePromise<boolean>) = true;
 ```
 <a id="rotate-registration-access-token-dynamic-token-rotation-policy-implementation"></a><details><summary>Example: (Click to expand) Dynamic token rotation policy implementation.</summary><br>
 
@@ -2269,12 +2238,7 @@ _**default value**_:
 function authorizationDetailsForAccessToken(
   ctx: KoaContextWithOIDC,
   token: AccessToken | ClientCredentials,
-  source: | AuthorizationCode
-        | BackchannelAuthenticationRequest
-        | DeviceCode
-        | PreAuthorizedCode
-        | RefreshToken
-        | undefined,
+  source: AuthorizationCode | BackchannelAuthenticationRequest | DeviceCode | PreAuthorizedCode | RefreshToken | undefined,
   grantType: string,
 ): CanBePromise<readonly AuthorizationDetail[] | undefined> { /* implementation required */ }
 ```
@@ -2399,10 +2363,7 @@ Specifies the HTML source that shall be rendered when RP-Initiated Logout displa
 
 _**default value**_:
 ```ts
-async function logoutSource(
-  ctx: KoaContextWithOIDC,
-  form: string,
-): Promise<undefined | void> {
+async function logoutSource(ctx: KoaContextWithOIDC, form: string): Promise<undefined | void> {
   ctx.body = `<!DOCTYPE html>
     <html>
     <head>
@@ -2596,7 +2557,7 @@ async function getAttestationSignaturePublicKey(
 ```js
 import * as jose from 'jose';
 const attesters = new Map(Object.entries({
-  'https://attester.example.com': jose.createRemoteJWKSet(new URL('https://attester.example.com/jwks')),
+  ['https://attester.example.com']: jose.createRemoteJWKSet(new URL('https://attester.example.com/jwks')),
 }));
 function getAttestationSignaturePublicKey(ctx, header, payload, client) {
   if (typeof header.jku === 'string' && attesters.has(header.jku)) return attesters.get(header.jku)(header);
@@ -2649,10 +2610,7 @@ Specifies a helper function that shall be invoked every time a client resolved f
 
 _**default value**_:
 ```ts
-async function allowClient(
-  ctx: KoaContextWithOIDC,
-  client: Client,
-): Promise<boolean> {
+async function allowClient(ctx: KoaContextWithOIDC, client: Client): Promise<boolean> {
   return true;
 }
 ```
@@ -2664,10 +2622,7 @@ Specifies a helper function that shall be invoked before fetching a Client ID Me
 
 _**default value**_:
 ```ts
-async function allowFetch(
-  ctx: KoaContextWithOIDC,
-  clientId: string,
-): Promise<boolean> {
+async function allowFetch(ctx: KoaContextWithOIDC, clientId: string): Promise<boolean> {
   return true;
 }
 ```
@@ -2843,7 +2798,7 @@ const credentialConfigurationsSupported: Readonly<Record<string, OpenID4VCICrede
 ```js
 {
   credentialConfigurationsSupported: {
-    'org.iso.18013.5.1.mDL': {
+    ['org.iso.18013.5.1.mDL']: {
       format: 'mso_mdoc',
       doctype: 'org.iso.18013.5.1.mDL',
       scope: 'mdl_scope',
@@ -2858,7 +2813,7 @@ const credentialConfigurationsSupported: Readonly<Record<string, OpenID4VCICrede
         },
       },
     },
-    'org.iso.18013.5.1.mDL.attestation': {
+    ['org.iso.18013.5.1.mDL.attestation']: {
       format: 'mso_mdoc',
       doctype: 'org.iso.18013.5.1.mDL',
       scope: 'mdl_scope',
@@ -2962,7 +2917,7 @@ async function getKeyAttestationSignaturePublicKey(
 ```js
 import * as jose from 'jose';
 const attesters = new Map(Object.entries({
-  'https://attester.example.com': jose.createRemoteJWKSet(new URL('https://attester.example.com/jwks')),
+  ['https://attester.example.com']: jose.createRemoteJWKSet(new URL('https://attester.example.com/jwks')),
 }));
 function getKeyAttestationSignaturePublicKey(ctx, iss, header, client) {
   if (attesters.has(iss)) return attesters.get(iss)(header);
@@ -3136,12 +3091,7 @@ _**default value**_:
 async function findAccount(
   ctx: KoaContextWithOIDC,
   sub: string,
-  token?: | AuthorizationCode
-        | AccessToken
-        | RefreshToken
-        | DeviceCode
-        | BackchannelAuthenticationRequest
-        | PreAuthorizedCode,
+  token?: AuthorizationCode | AccessToken | RefreshToken | DeviceCode | BackchannelAuthenticationRequest | PreAuthorizedCode,
 ): Promise<Account | undefined> {
   return {
     accountId: sub,
@@ -3254,31 +3204,16 @@ _**recommendation**_: For refresh tokens requiring extended lifetimes, consider 
 _**default value**_:
 ```ts
 const ttl: {
-    AccessToken?:
-        | number
-        | ((ctx: KoaContextWithOIDC, token: AccessToken, client: Client) => number)
-        | undefined;
-    AuthorizationCode?:
-        | number
-        | ((ctx: KoaContextWithOIDC, code: AuthorizationCode, client: Client) => number)
-        | undefined;
-    BackchannelAuthenticationRequest?:
-        | number
-        | ((ctx: KoaContextWithOIDC, request: BackchannelAuthenticationRequest, client: Client) => number)
-        | undefined;
-    ClientCredentials?:
-        | number
-        | ((ctx: KoaContextWithOIDC, token: ClientCredentials, client: Client) => number)
-        | undefined;
+    AccessToken?: number | ((ctx: KoaContextWithOIDC, token: AccessToken, client: Client) => number) | undefined;
+    AuthorizationCode?: number | ((ctx: KoaContextWithOIDC, code: AuthorizationCode, client: Client) => number) | undefined;
+    BackchannelAuthenticationRequest?: number | ((ctx: KoaContextWithOIDC, request: BackchannelAuthenticationRequest, client: Client) => number) | undefined;
+    ClientCredentials?: number | ((ctx: KoaContextWithOIDC, token: ClientCredentials, client: Client) => number) | undefined;
     DeviceCode?: number | ((ctx: KoaContextWithOIDC, code: DeviceCode, client: Client) => number) | undefined;
     Grant?: number | ((ctx: KoaContextWithOIDC, grant: Grant) => number) | undefined;
     IdToken?: number | ((ctx: KoaContextWithOIDC, token: IdToken, client: Client) => number) | undefined;
     Interaction?: number | ((ctx: KoaContextWithOIDC, interaction: Interaction) => number) | undefined;
     PreAuthorizedCode?: number | ((ctx: KoaContextWithOIDC, code: PreAuthorizedCode) => number) | undefined;
-    RefreshToken?:
-        | number
-        | ((ctx: KoaContextWithOIDC, token: RefreshToken, client: Client) => number)
-        | undefined;
+    RefreshToken?: number | ((ctx: KoaContextWithOIDC, token: RefreshToken, client: Client) => number) | undefined;
     Session?: number | ((ctx: KoaContextWithOIDC, session: Session) => number) | undefined;
     [key: string]: unknown;
 } = {
@@ -4360,13 +4295,7 @@ Note: These validators execute during the final phase of the request validation 
 _**default value**_:
 ```ts
 const extraParams: readonly string[] | ReadonlySet<string> | {
-    [name: string]:
-        | null
-        | ((
-            ctx: KoaContextWithOIDC,
-            value: string | undefined,
-            client: Client,
-        ) => CanBePromise<void>);
+    [name: string]: null | ((ctx: KoaContextWithOIDC, value: string | undefined, client: Client) => CanBePromise<void>);
 } = [];
 ```
 <a id="extra-params-registering-an-extra-origin-parameter-with-its-validator"></a><details><summary>Example: (Click to expand) Registering an extra `origin` parameter with its validator.</summary><br>
@@ -4421,7 +4350,7 @@ async function extraTokenClaims(
 {
   async extraTokenClaims(ctx, token) {
     return {
-      'urn:idp:example:foo': 'bar',
+      ['urn:idp:example:foo']: 'bar',
     };
   }
 }
@@ -4444,10 +4373,7 @@ Before each invocation the authorization server sets the following fetch options
 
 _**default value**_:
 ```ts
-function fetch(
-  url: string | URL | Request,
-  options?: RequestInit,
-): Promise<Response> { return globalThis.fetch(url, options); }
+function fetch(url: string | URL | Request, options?: RequestInit): Promise<Response> { return globalThis.fetch(url, options); }
 ```
 
 ---
@@ -4462,7 +4388,7 @@ Specifies per-purpose maximum response body size limits (in bytes) for external 
 _**default value**_:
 ```ts
 const fetchResponseBodyLimits: {
-    "client_id metadata document"?: number | undefined;
+    ["client_id metadata document"]?: number | undefined;
     jwks_uri?: number | undefined;
     sector_identifier_uri?: number | undefined;
     [purpose: string]: number | undefined;
@@ -4510,13 +4436,7 @@ Specifies customizer functions that shall be invoked immediately before issuing 
 _**default value**_:
 ```ts
 const customizers: {
-    jwt?:
-        | ((
-            ctx: KoaContextWithOIDC,
-            token: AccessToken | ClientCredentials,
-            parts: JWTStructured,
-        ) => CanBePromise<void>)
-        | undefined;
+    jwt?: ((ctx: KoaContextWithOIDC, token: AccessToken | ClientCredentials, parts: JWTStructured) => CanBePromise<void>) | undefined;
 } = {
   jwt: undefined
 };
@@ -4853,10 +4773,7 @@ Specifies a function that shall be invoked to determine the destination URL for 
 
 _**default value**_:
 ```ts
-async function url(
-  ctx: KoaContextWithOIDC,
-  interaction: Interaction,
-): Promise<string> {
+async function url(ctx: KoaContextWithOIDC, interaction: Interaction): Promise<string> {
   return `/interaction/${interaction.uid}`;
 }
 ```

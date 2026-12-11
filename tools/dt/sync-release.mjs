@@ -3,8 +3,8 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const STATUS_SCHEMA_VERSION = 1;
 const UPSTREAM_REPOSITORY = "DefinitelyTyped/DefinitelyTyped";
@@ -14,21 +14,17 @@ const HASH_PATTERN = /^[a-f0-9]{64}$/;
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+)$/;
 const STATUS_REASONS = new Set(["declarations", "tests", "major-version"]);
-const MANAGED_PATHS = new Set([
-    "index.d.ts",
-    "package.json",
-    "lib/helpers/grants.d.ts",
-    "oidc-provider-tests.ts",
-]);
 const BUNDLE_FILES = [
     "oidc-provider-types.json",
+    "declaration-files.mjs",
     "update-types.mjs",
     "update-types.test.mjs",
     "sync-release.mjs",
     "sync-release.test.mjs",
     "README.md",
 ];
-const TOOL_DIRECTORY = dirname(fileURLToPath(import.meta.url));
+const TOOL_DIRECTORY = dirname(realpathSync(fileURLToPath(import.meta.url)));
+const { isArtifactPath } = await import(pathToFileURL(join(TOOL_DIRECTORY, "declaration-files.mjs")));
 const UPDATER_PATH = join(TOOL_DIRECTORY, "update-types.mjs");
 const UPDATER_TEST_PATH = join(TOOL_DIRECTORY, "update-types.test.mjs");
 const SYNC_TEST_PATH = join(TOOL_DIRECTORY, "sync-release.test.mjs");
@@ -313,15 +309,7 @@ function exactObjectKeys(value, required, optional, label) {
 }
 
 function safePackagePath(path) {
-    return typeof path === "string"
-        && path.length > 0
-        && path !== "."
-        && !path.includes("\\")
-        && path === posix.normalize(path)
-        && !posix.isAbsolute(path)
-        && path !== ".."
-        && !path.startsWith("../")
-        && MANAGED_PATHS.has(path);
+    return path === "package.json" || isArtifactPath(path);
 }
 
 export function validateStatus(stdout, expectedVersion) {
@@ -413,8 +401,8 @@ export function assertPackageChanges(repositoryPaths, expectedPackagePaths) {
 
 function workingChanges(repositoryDirectory, execute) {
     const commands = [
-        ["diff", "--name-only", "--no-ext-diff"],
-        ["diff", "--cached", "--name-only", "--no-ext-diff"],
+        ["diff", "--name-only", "--no-ext-diff", "--no-renames"],
+        ["diff", "--cached", "--name-only", "--no-ext-diff", "--no-renames"],
         ["ls-files", "--others", "--exclude-standard"],
     ];
     return commands.flatMap((args) =>
@@ -631,13 +619,13 @@ function verifyPreparedBranch(worktreeDirectory, plan, expectedPackagePaths, exe
     const changes = parseLines(output(
         execute,
         "git",
-        ["-C", worktreeDirectory, "diff", "--name-only", `upstream/master...${plan.branch}`],
+        ["-C", worktreeDirectory, "diff", "--name-only", "--no-renames", `upstream/master...${plan.branch}`],
     ));
     if (!changes.length) fail(`${plan.branch} does not contain any package changes`);
     assertPackageChanges(changes, expectedPackagePaths);
     const comparison = execute(
         "git",
-        ["-C", worktreeDirectory, "diff", "--quiet", plan.branch, "--", PACKAGE_PATH],
+        ["-C", worktreeDirectory, "diff", "--cached", "--quiet", plan.branch, "--", PACKAGE_PATH],
         { allowStatuses: [0, 1], capture: true },
     );
     if (comparison.status !== 0) {
@@ -747,6 +735,12 @@ export function synchronize(options, execute = runCommand) {
         );
 
         if (branchExists) {
+            // Stage additions so the comparison and restore include new files.
+            execute(
+                "git",
+                ["-C", worktreeDirectory, "add", "--", PACKAGE_PATH],
+                { capture: true },
+            );
             verifyPreparedBranch(worktreeDirectory, plan, status.changedFiles, execute);
             execute(
                 "git",
@@ -770,7 +764,7 @@ export function synchronize(options, execute = runCommand) {
             const staged = parseLines(output(
                 execute,
                 "git",
-                ["-C", worktreeDirectory, "diff", "--cached", "--name-only"],
+                ["-C", worktreeDirectory, "diff", "--cached", "--name-only", "--no-renames"],
             ));
             assertPackageChanges(staged, status.changedFiles);
             const preparedTree = output(
@@ -799,7 +793,7 @@ export function synchronize(options, execute = runCommand) {
             const committed = parseLines(output(
                 execute,
                 "git",
-                ["-C", worktreeDirectory, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+                ["-C", worktreeDirectory, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "HEAD"],
             ));
             assertPackageChanges(committed, status.changedFiles);
             if (workingChanges(worktreeDirectory, execute).length) {

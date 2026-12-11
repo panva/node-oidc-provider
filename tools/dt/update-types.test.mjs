@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
     copyFileSync,
     existsSync,
@@ -16,6 +15,13 @@ import {
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import {
+    declarationContentHash,
+    isArtifactPath,
+    REQUIRED_FILE_PATHS,
+    TYPES_SCHEMA_VERSION,
+} from "./declaration-files.mjs";
 
 const arguments_ = process.argv.slice(2);
 let packageDirectory;
@@ -40,7 +46,6 @@ if (arguments_.length === 1 && arguments_[0] !== "--artifact") {
 }
 const repositoryDirectory = resolve(packageDirectory, "..", "..");
 const updaterPath = fileURLToPath(new URL("./update-types.mjs", import.meta.url));
-const managedFiles = ["index.d.ts", "lib/helpers/grants.d.ts", "oidc-provider-tests.ts"];
 
 function run(command, args, cwd) {
     return spawnSync(command, args, {
@@ -60,14 +65,8 @@ if (providerDirectory !== undefined) {
     baselineArtifact = JSON.parse(generated.stdout);
 }
 
-function canonicalContent(artifact) {
-    return JSON.stringify({
-        files: Object.fromEntries(managedFiles.map((path) => [path, artifact.files[path]])),
-    });
-}
-
 function updateHash(artifact) {
-    artifact.hash = createHash("sha256").update(canonicalContent(artifact)).digest("hex");
+    artifact.hash = declarationContentHash(artifact.files);
     return artifact;
 }
 
@@ -89,10 +88,13 @@ const olderVersion = baselineVersion.minor > 0
     ? version(baselineVersion.major, baselineVersion.minor - 1, 999)
     : version(baselineVersion.major - 1, 999, 999);
 
-assert.equal(baselineArtifact.schemaVersion, 4);
+const managedFiles = Object.keys(baselineArtifact.files);
+assert.equal(baselineArtifact.schemaVersion, TYPES_SCHEMA_VERSION);
 assert.deepEqual(Object.keys(baselineArtifact).sort(), ["files", "hash", "providerVersion", "schemaVersion"]);
-assert.deepEqual(Object.keys(baselineArtifact.files), managedFiles);
+assert.deepEqual(managedFiles, [...managedFiles].sort());
+assert.ok(REQUIRED_FILE_PATHS.every((path) => managedFiles.includes(path)));
 for (const path of managedFiles) {
+    assert.ok(isArtifactPath(path));
     assert.equal(typeof baselineArtifact.files[path], "string", `${path} must be canonical provider content`);
     assert.ok(baselineArtifact.files[path].trim(), `${path} must not be empty`);
     assert.equal(baselineArtifact.files[path].includes("\r"), false, `${path} must use LF line endings`);
@@ -276,7 +278,7 @@ try {
     expectFailure(
         "missing index declaration",
         ["--status", "--artifact", artifactPath],
-        /files must have exactly these keys/,
+        /provider types files are missing index.d.ts/,
     );
 
     const obsoleteFragments = { ...baselineArtifact, indexFragments: {} };
@@ -353,21 +355,40 @@ try {
     assert.equal(documentationStatus.updateRequired, true);
     assert.deepEqual(documentationStatus.reasons, ["declarations"]);
 
+    const supportingTypePath = "declarations/test-fixtures/additional.d.ts";
+    const supportingTypeTarget = join(temporaryPackage, supportingTypePath);
     const supportingTypeChange = structuredClone(baselineArtifact);
-    supportingTypeChange.files["index.d.ts"] = supportingTypeChange.files["index.d.ts"].replace(
-        "export type EncryptionAlgValues =",
-        "export type EncryptionAlgValues = \"future-provider-algorithm\"",
-    );
-    assert.notEqual(supportingTypeChange.files["index.d.ts"], baselineArtifact.files["index.d.ts"]);
+    supportingTypeChange.files[supportingTypePath] = "export type AdditionalFixture={value:string};\n";
     updateHash(supportingTypeChange);
     const supportingTypeStatus = status(supportingTypeChange);
     assert.equal(supportingTypeStatus.updateRequired, true);
     assert.deepEqual(supportingTypeStatus.reasons, ["declarations"]);
-    assert.deepEqual(supportingTypeStatus.changedFiles, ["index.d.ts"]);
+    assert.deepEqual(supportingTypeStatus.changedFiles, [supportingTypePath, "index.d.ts"]);
+    assert.equal(existsSync(supportingTypeTarget), false, "status must leave a new declaration unwritten");
     const supportingTypeUpdate = updater(["--artifact", artifactPath]);
     assert.equal(supportingTypeUpdate.status, 0, supportingTypeUpdate.stderr);
-    assert.match(readFileSync(indexPath, "utf8"), /"future-provider-algorithm"/);
+    assert.equal(readFileSync(supportingTypeTarget, "utf8"), "export type AdditionalFixture = { value: string };\n");
     assert.equal(check(["--artifact", artifactPath]).status, 0);
+
+    const notesPath = join(temporaryPackage, "declarations", "test-fixtures", "notes.txt");
+    writeFileSync(notesPath, "unmanaged file\n");
+    writeFileSync(supportingTypeTarget, "");
+    const staleStatus = status(baselineArtifact);
+    assert.deepEqual(staleStatus.reasons, ["declarations"]);
+    assert.deepEqual(staleStatus.changedFiles, [supportingTypePath, "index.d.ts"]);
+    assert.notEqual(staleStatus.currentHash, staleStatus.candidateHash);
+    expectFailure("stale declaration", ["--check", "--artifact", artifactPath], /additional\.d\.ts/);
+    assert.equal(existsSync(supportingTypeTarget), true, "read-only modes must leave a stale declaration in place");
+    const deleteStale = updater(["--artifact", artifactPath]);
+    assert.equal(deleteStale.status, 0, deleteStale.stderr);
+    assert.equal(existsSync(supportingTypeTarget), false);
+    assert.equal(readFileSync(notesPath, "utf8"), "unmanaged file\n");
+    assert.equal(check(["--artifact", artifactPath]).status, 0);
+
+    symlinkSync(notesPath, supportingTypeTarget);
+    expectFailure("symlinked stale declaration", ["--artifact", artifactPath], /must not contain a symbolic link/);
+    assert.equal(readFileSync(notesPath, "utf8"), "unmanaged file\n");
+    rmSync(supportingTypeTarget);
     restorePackage();
 
     const grantsChange = structuredClone(baselineArtifact);
@@ -391,13 +412,15 @@ try {
     bundledScript.files["scripts/update-types.mjs"] = "throw new Error('must stay in provider');\n";
     updateHash(bundledScript);
     writeArtifact(bundledScript);
-    expectFailure("artifact scripts", ["--artifact", artifactPath], /files must have exactly these keys/);
+    expectFailure("artifact scripts", ["--artifact", artifactPath], /unmanaged provider types file/);
     assert.equal(existsSync(temporaryScripts), false, "rejected artifacts must not install tooling in DT");
 
-    const forbiddenFile = structuredClone(baselineArtifact);
-    forbiddenFile.files["../../package.json"] = "{}\n";
-    writeArtifact(forbiddenFile);
-    expectFailure("unmanaged artifact file", ["--artifact", artifactPath], /files must have exactly these keys/);
+    for (const path of ["../../package.json", "lib/unmanaged.d.ts", "declarations/../outside.d.ts", "declarations/code.js"]) {
+        const forbiddenFile = structuredClone(baselineArtifact);
+        forbiddenFile.files[path] = "export {};\n";
+        writeArtifact(updateHash(forbiddenFile));
+        expectFailure("unmanaged artifact file", ["--artifact", artifactPath], /unmanaged provider types file/);
+    }
     assert.equal(readFileSync(packagePath, "utf8"), baselineFiles.get("package.json"));
 
     const formattingOnly = structuredClone(baselineArtifact);
@@ -516,10 +539,7 @@ try {
     mkdirSync(temporaryGrants);
 
     restorePackage();
-    const index = readFileSync(indexPath, "utf8");
-    const altered = index.replace("export type TokenFormat =", "export type AlteredTokenFormat =");
-    assert.notEqual(altered, index, "expected to alter a provider declaration");
-    writeFileSync(indexPath, altered);
+    writeFileSync(indexPath, `${readFileSync(indexPath, "utf8")}\nexport interface AlteredTokenFormat {}\n`);
     writeArtifact(baselineArtifact);
     expectFailure(
         "DT-only declaration alteration",

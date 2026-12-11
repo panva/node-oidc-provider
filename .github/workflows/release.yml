@@ -91,7 +91,7 @@ jobs:
           mkdir "$RUNNER_TEMP/oidc-provider-types"
           node docs/update-configuration.js --types-json \
             > "$RUNNER_TEMP/oidc-provider-types/oidc-provider-types.json"
-          cp tools/dt/update-types.mjs tools/dt/sync-release.mjs \
+          cp tools/dt/update-types.mjs tools/dt/sync-release.mjs tools/dt/declaration-files.mjs \
             tools/dt/update-types.test.mjs tools/dt/sync-release.test.mjs tools/dt/README.md \
             "$RUNNER_TEMP/oidc-provider-types/"
 

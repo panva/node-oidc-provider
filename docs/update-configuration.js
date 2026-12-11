@@ -10,20 +10,16 @@ import words from 'lodash/words.js';
 import { defaults } from '../lib/helpers/defaults.js';
 import consent from '../lib/helpers/interaction_policy/prompts/consent.js';
 import login from '../lib/helpers/interaction_policy/prompts/login.js';
+import { TYPES_SCHEMA_VERSION, declarationContentHash } from '../tools/dt/declaration-files.mjs';
+import { emitDeclarations } from '../tools/dt/emit-types.mjs';
 import {
-  TYPES_SCHEMA_VERSION,
-  contentHash,
-  readClientAuthMethodsContract,
+  configurationProperties,
+  readProviderEvents,
   readConfigurationContract,
-  readOIDCContextContract,
-  readRelatedContract,
   readTypeReleaseFiles,
   renderConfigurationContract,
   renderConfigurationJSDoc,
-  renderEventMapContract,
   renderEventsDocumentation,
-  renderIndexDeclaration,
-  renderProviderContract,
   validateEvents,
 } from './type-contracts.js';
 
@@ -43,7 +39,10 @@ const emitTypesJson = mode === '--types-json';
 const check = mode === '--check';
 
 const parserOptions = { plugins: ['typescript'] };
-const configurationContract = readConfigurationContract();
+const declarations = emitDeclarations();
+const configurationFile = 'lib/helpers/defaults.d.ts';
+const configurationContract = readConfigurationContract(configurationProperties(declarations.get(configurationFile)));
+const events = readProviderEvents(declarations.get('lib/provider.d.ts'));
 
 function publicName(block) {
   const name = block.split('.').at(-1);
@@ -501,9 +500,10 @@ function typedFunctionDefault(block, type, implementation) {
   ));
   const body = sourceForNode(implementation, fn.body, offset);
   const returns = returnTypeSource(metadata, declared.returnType, fn.async, block);
-  const signature = type.includes('\n')
+  const inline = `(${parameters.join(', ')})`;
+  const signature = type.includes('\n') || (parameters.length > 1 && publicName(block).length + inline.length > 72)
     ? `(\n  ${parameters.join(',\n  ')},\n)`
-    : `(${parameters.join(', ')})`;
+    : inline;
   const source = `${fn.async ? 'async ' : ''}function ${publicName(block)}${signature}: ${returns} ${body}`;
 
   parse(source, { ...parserOptions, sourceType: 'module' });
@@ -632,7 +632,7 @@ try {
 
       line = Buffer.from(strLine);
 
-      if (strLine.startsWith('/*') && !strLine.includes('eslint')) {
+      if (strLine === '/*' || strLine === '/**') {
         inBlock = true;
         nextIsOption = true;
         return;
@@ -642,6 +642,10 @@ try {
 
       if (nextIsOption) {
         nextIsOption = false;
+        if (!/^\* [\w$-]+(?:\.[\w$-]+)*$/.test(strLine)) {
+          inBlock = false;
+          return;
+        }
         option = blocks[strLine.slice(2)] = new Block();
         return;
       }
@@ -986,7 +990,7 @@ try {
     throw new TypeError(`configuration declaration/documentation coverage mismatch (${details.join('; ')})`);
   }
 
-  validateEvents();
+  validateEvents(events);
 
   if (emitConfigurationJson) {
     process.stdout.write(`${JSON.stringify(documentation, null, 2)}\n`);
@@ -995,29 +999,22 @@ try {
     const sourceBase = `${packageJson.homepage}/blob/main`;
     const documentationByPath = new Map(documentation.map((entry) => [entry.path, entry]));
     const configuration = renderConfigurationContract(
-      configurationContract.source,
+      configurationProperties(declarations.get(configurationFile), { unwrap: false }),
       documentationByPath,
       (entry, indentation) => renderConfigurationJSDoc(entry, indentation, sourceBase),
     );
-    const indexFragments = {
-      contracts: `${configuration.trim()}\n\n${renderEventMapContract()}`,
-      providerMembers: renderProviderContract(),
-      relatedContracts: readRelatedContract(),
-      clientAuthMethods: readClientAuthMethodsContract(),
-      oidcContext: readOIDCContextContract(),
-    };
-    const files = readTypeReleaseFiles(renderIndexDeclaration(indexFragments));
-    const contents = { files };
+    declarations.set(configurationFile, configuration);
+    const files = readTypeReleaseFiles(declarations);
     const artifact = {
       schemaVersion: TYPES_SCHEMA_VERSION,
       providerVersion: packageJson.version,
-      hash: contentHash(contents),
-      ...contents,
+      hash: declarationContentHash(files),
+      files,
     };
     process.stdout.write(`${JSON.stringify(artifact, null, 2)}\n`);
   } else {
     const readme = new URL('./README.md', import.meta.url);
-    const events = new URL('./events.md', import.meta.url);
+    const eventsDocument = new URL('./events.md', import.meta.url);
     const conf = readFileSync(readme);
 
     const comStart = '<!-- START CONF OPTIONS -->';
@@ -1026,14 +1023,14 @@ try {
     const post = conf.slice(conf.indexOf(comEnd));
     const normalized = Buffer.from(mid.toString().replace(/[ \t]+$/gm, ''));
     const renderedReadme = Buffer.concat([pre, Buffer.from('\n'), normalized, post]);
-    const renderedEvents = Buffer.from(renderEventsDocumentation());
+    const renderedEvents = Buffer.from(renderEventsDocumentation(events));
 
     if (check) {
       if (!renderedReadme.equals(conf)) throw new TypeError('docs/README.md is not up to date');
-      if (!renderedEvents.equals(readFileSync(events))) throw new TypeError('docs/events.md is not up to date');
+      if (!renderedEvents.equals(readFileSync(eventsDocument))) throw new TypeError('docs/events.md is not up to date');
     } else {
       writeFileSync(readme, renderedReadme);
-      writeFileSync(events, renderedEvents);
+      writeFileSync(eventsDocument, renderedEvents);
     }
   }
 } catch (err) {

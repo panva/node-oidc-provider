@@ -1,485 +1,353 @@
-/**
- * @typedef {[name: string, type: string, documentationName?: string]} EventArgument
- * @typedef {{
- *   name: string,
- *   arguments: EventArgument[],
- *   description: string,
- *   mapped: boolean,
- * }} ProviderEvent
- */
+/** @import { ProviderEventArguments } from '../lib/provider.js' */
 
 /**
- * @param {string} name
- * @param {EventArgument[]} args
+ * @param {keyof ProviderEventArguments} name
  * @param {string} description
- * @param {boolean} [mapped]
- * @returns {ProviderEvent}
+ * @param {{ mapped?: boolean, parameterNames?: Record<string, string> }} [options]
  */
-function event(name, args, description, mapped = false) {
-  return { name, arguments: args, description, mapped };
+function event(name, description, { mapped = false, parameterNames = {} } = {}) {
+  return { name, description, mapped, parameterNames };
 }
 
-/**
- * Events represented by ProviderAdditionalEventMap in the current declaration.
- * Keeping this distinction preserves the existing generic overload behavior.
- *
- * @param {string} name
- * @param {EventArgument[]} args
- * @param {string} description
- * @returns {ProviderEvent}
- */
-function additional(name, args, description) {
-  return event(name, args, description, true);
-}
-
-/** @type {ProviderEvent[]} */
 export default [
   event(
     'access_token.destroyed',
-    [['accessToken', 'AccessToken', 'token']],
     'whenever an access token is destroyed',
+    { parameterNames: { 'accessToken': 'token' } },
   ),
   event(
     'access_token.saved',
-    [['accessToken', 'AccessToken', 'token']],
     'whenever an opaque access token is saved',
+    { parameterNames: { 'accessToken': 'token' } },
   ),
   event(
     'access_token.issued',
-    [['accessToken', 'AccessToken', 'token']],
     'whenever a structured access token is issued',
+    { parameterNames: { 'accessToken': 'token' } },
   ),
   event(
     'authorization_code.consumed',
-    [['authorizationCode', 'AuthorizationCode', 'code']],
     'whenever an authorization code is consumed',
+    { parameterNames: { 'authorizationCode': 'code' } },
   ),
   event(
     'authorization_code.destroyed',
-    [['authorizationCode', 'AuthorizationCode', 'code']],
     'whenever an authorization code is destroyed',
+    { parameterNames: { 'authorizationCode': 'code' } },
   ),
   event(
     'authorization_code.saved',
-    [['authorizationCode', 'AuthorizationCode', 'code']],
     'whenever an authorization code is saved',
+    { parameterNames: { 'authorizationCode': 'code' } },
   ),
   event(
     'authorization.accepted',
-    [['ctx', 'KoaContextWithOIDC']],
     'with every syntactically correct authorization request pending resolving',
   ),
   event(
     'authorization.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `authorization_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'authorization.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['response?', 'UnknownObject'],
-    ],
     'with every successfully completed authorization request; `response` is provided when a response object has been assembled',
   ),
   event(
     'backchannel.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'Error', 'error'],
-      ['client', 'Client'],
-      ['accountId', 'string'],
-      ['sid', 'string'],
-    ],
     'whenever an error is encountered for a client during backchannel-logout',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'backchannel.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['client', 'Client'],
-      ['accountId', 'string'],
-      ['sid', 'string'],
-    ],
     'whenever a client is successfully notified about logout through backchannel-logout features',
   ),
-  additional(
+  event(
     'backchannel_authentication.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `backchannel_authentication_endpoint`',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
   event(
     'backchannel_authentication_request.consumed',
-    [['request', 'BackchannelAuthenticationRequest']],
     'whenever a backchannel authentication request is consumed',
   ),
   event(
     'backchannel_authentication_request.destroyed',
-    [['request', 'BackchannelAuthenticationRequest']],
     'whenever a backchannel authentication request is destroyed',
   ),
   event(
     'backchannel_authentication_request.saved',
-    [['request', 'BackchannelAuthenticationRequest']],
     'whenever a backchannel authentication request is saved',
   ),
-  additional(
+  event(
     'challenge.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `challenge_endpoint`',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
   event(
     'jwks.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `jwks_uri`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'client_credentials.destroyed',
-    [['clientCredentials', 'ClientCredentials', 'token']],
     'whenever client credentials token is destroyed',
+    { parameterNames: { 'clientCredentials': 'token' } },
   ),
   event(
     'client_credentials.saved',
-    [['clientCredentials', 'ClientCredentials', 'token']],
     'whenever an opaque client credentials token is saved',
+    { parameterNames: { 'clientCredentials': 'token' } },
   ),
   event(
     'client_credentials.issued',
-    [['clientCredentials', 'ClientCredentials', 'token']],
     'whenever a structured client credentials token is issued',
+    { parameterNames: { 'clientCredentials': 'token' } },
   ),
-  additional(
+  event(
     'code_verification.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `code_verification` endpoint',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  additional(
+  event(
     'credential.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `credential_endpoint`',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  additional(
+  event(
     'device_authorization.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `device_authorization_endpoint`',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  additional(
+  event(
     'device_authorization.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['body', 'UnknownObject'],
-    ],
     'with every successful device authorization request',
+    { mapped: true },
   ),
   event(
     'device_code.consumed',
-    [['deviceCode', 'DeviceCode', 'code']],
     'whenever a device code is consumed',
+    { parameterNames: { 'deviceCode': 'code' } },
   ),
   event(
     'device_code.destroyed',
-    [['deviceCode', 'DeviceCode', 'code']],
     'whenever a device code is destroyed',
+    { parameterNames: { 'deviceCode': 'code' } },
   ),
   event(
     'device_code.saved',
-    [['deviceCode', 'DeviceCode', 'code']],
     'whenever a device code is saved',
+    { parameterNames: { 'deviceCode': 'code' } },
   ),
-  additional(
+  event(
     'device_resume.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered when resuming a device authorization grant interaction',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
   event(
     'discovery.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `/.well-known/openid-configuration` endpoint',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'end_session.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `end_session` endpoint',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'end_session.success',
-    [['ctx', 'KoaContextWithOIDC']],
     'with every success end session request',
   ),
-  additional(
+  event(
     'end_session_confirm.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `end_session` confirmation endpoint',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  additional(
+  event(
     'end_session_success.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `end_session` success endpoint',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  event('grant.destroyed', [['grant', 'Grant']], 'whenever a grant is destroyed'),
+  event(
+    'grant.destroyed',
+    'whenever a grant is destroyed',
+  ),
   event(
     'grant.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `token_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'grant.revoked',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['grantId', 'string'],
-    ],
     'whenever tokens resulting from a single grant are about to be revoked. `grantId` is a random string. Use this to cascade the token revocation in cases where your adapter cannot provide this functionality',
   ),
-  event('grant.saved', [['grant', 'Grant']], 'whenever a grant is saved'),
+  event(
+    'grant.saved',
+    'whenever a grant is saved',
+  ),
   event(
     'grant.success',
-    [['ctx', 'KoaContextWithOIDC']],
     'with every successful grant request. Useful i.e. for collecting metrics or triggering any action you need to execute after succeeded grant',
   ),
-  additional(
+  event(
     'initial_access_token.destroyed',
-    [['token', 'InitialAccessToken']],
     'whenever inital access token is destroyed',
+    { mapped: true },
   ),
-  additional(
+  event(
     'initial_access_token.saved',
-    [['token', 'InitialAccessToken']],
     'whenever inital access token is saved',
+    { mapped: true },
   ),
   event(
     'interaction.destroyed',
-    [['interaction', 'Interaction']],
     'whenever interaction session is destroyed',
   ),
   event(
     'interaction.ended',
-    [['ctx', 'KoaContextWithOIDC']],
     'whenever interaction has been resolved and the authorization request continues being processed',
   ),
   event(
     'interaction.saved',
-    [['interaction', 'Interaction']],
     'whenever interaction session is saved',
   ),
   event(
     'interaction.started',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['interaction', 'PromptDetail', 'prompt'],
-    ],
     'whenever interaction is being requested from the end-user',
+    { parameterNames: { 'interaction': 'prompt' } },
   ),
   event(
     'introspection.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `introspection_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'replay_detection.destroyed',
-    [['replayDetection', 'ReplayDetection', 'token']],
     'whenever a replay detection object is destroyed',
+    { parameterNames: { 'replayDetection': 'token' } },
   ),
   event(
     'replay_detection.saved',
-    [['replayDetection', 'ReplayDetection', 'token']],
     'whenever a replay detection object is saved',
+    { parameterNames: { 'replayDetection': 'token' } },
   ),
-  additional(
+  event(
     'openid_credential_issuer.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `/.well-known/openid-credential-issuer` endpoint',
+    { mapped: true, parameterNames: { 'err': 'error' } },
   ),
-  additional(
+  event(
     'pre_authorized_code.consumed',
-    [['code', 'PreAuthorizedCode']],
     'whenever a pre-authorized code is consumed',
+    { mapped: true },
   ),
-  additional(
+  event(
     'pre_authorized_code.destroyed',
-    [['code', 'PreAuthorizedCode']],
     'whenever a pre-authorized code is destroyed',
+    { mapped: true },
   ),
-  additional(
+  event(
     'pre_authorized_code.saved',
-    [['code', 'PreAuthorizedCode']],
     'whenever a pre-authorized code is saved',
+    { mapped: true },
   ),
   event(
     'pushed_authorization_request.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered in the POST `pushed_authorization_request` endpoint',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'pushed_authorization_request.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['client', 'Client'],
-    ],
     'with every successful request object endpoint response',
   ),
   event(
     'pushed_authorization_request.destroyed',
-    [['pushedAuthorizationRequest', 'PushedAuthorizationRequest', 'token']],
     'whenever a pushed authorization request object is destroyed',
+    { parameterNames: { 'pushedAuthorizationRequest': 'token' } },
   ),
   event(
     'pushed_authorization_request.saved',
-    [['pushedAuthorizationRequest', 'PushedAuthorizationRequest', 'token']],
     'whenever a pushed authorization request object is saved',
+    { parameterNames: { 'pushedAuthorizationRequest': 'token' } },
   ),
   event(
     'refresh_token.consumed',
-    [['refreshToken', 'RefreshToken', 'token']],
     'whenever a refresh token is consumed',
+    { parameterNames: { 'refreshToken': 'token' } },
   ),
   event(
     'refresh_token.destroyed',
-    [['refreshToken', 'RefreshToken', 'token']],
     'whenever a refresh token is destroyed',
+    { parameterNames: { 'refreshToken': 'token' } },
   ),
   event(
     'refresh_token.saved',
-    [['refreshToken', 'RefreshToken', 'token']],
     'whenever a refresh token is saved',
+    { parameterNames: { 'refreshToken': 'token' } },
   ),
   event(
     'registration_access_token.destroyed',
-    [['registrationAccessToken', 'RegistrationAccessToken', 'token']],
     'whenever registration access token is destroyed',
+    { parameterNames: { 'registrationAccessToken': 'token' } },
   ),
   event(
     'registration_access_token.saved',
-    [['registrationAccessToken', 'RegistrationAccessToken', 'token']],
     'whenever registration access token is saved',
+    { parameterNames: { 'registrationAccessToken': 'token' } },
   ),
   event(
     'registration_create.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered in the POST `registration_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'registration_create.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['client', 'Client'],
-    ],
     'with every successful client registration request',
   ),
   event(
     'registration_delete.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered in the DELETE `registration_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'registration_delete.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['client', 'Client'],
-    ],
     'with every successful delete client registration request',
   ),
   event(
     'registration_read.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered in the GET `registration_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'registration_update.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered in the PUT `registration_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'registration_update.success',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['client', 'Client'],
-    ],
     'with every successful update client registration request',
   ),
   event(
     'revocation.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `revocation_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
   event(
     'server_error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'Error', 'error'],
-    ],
     'whenever an exception is thrown or promise rejected from either the Provider or your provided adapters. If it comes from the library you should probably report it',
+    { parameterNames: { 'err': 'error' } },
   ),
-  event('session.destroyed', [['session', 'Session']], 'whenever session is destroyed'),
-  event('session.saved', [['session', 'Session']], 'whenever session is saved'),
+  event(
+    'session.destroyed',
+    'whenever session is destroyed',
+  ),
+  event(
+    'session.saved',
+    'whenever session is saved',
+  ),
   event(
     'userinfo.error',
-    [
-      ['ctx', 'KoaContextWithOIDC'],
-      ['err', 'errors.OIDCProviderError', 'error'],
-    ],
     'whenever a handled error is encountered at the `userinfo_endpoint`',
+    { parameterNames: { 'err': 'error' } },
   ),
 ];

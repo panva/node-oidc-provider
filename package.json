@@ -55,6 +55,7 @@
     "test": "node ./test/run",
     "test-dist": "node ./tools/test-dist.js",
     "test-ci": "node ./test/ci",
+    "test:types": "node ./tools/dt/check-types.mjs",
     "lint": "biome lint"
   },
   "dependencies": {
@@ -70,6 +71,9 @@
     "@koa/cors": "^5.0.0",
     "@koa/ejs": "^5.1.0",
     "@koa/router": "^15.7.1",
+    "@types/keygrip": "1.0.6",
+    "@types/koa": "3.0.3",
+    "@types/node": "26.6.6",
     "base64url": "^3.0.1",
     "desm": "^1.3.1",
     "eta": "^4.6.0",
@@ -90,6 +94,7 @@
     "sinon": "^22.1.0",
     "supertest": "^7.3.2",
     "timekeeper": "^2.3.1",
+    "typescript": "7.0.2",
     "undici": "^8.12.4"
   }
 }
