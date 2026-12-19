@@ -46,6 +46,12 @@ The library assumes it is running in a trusted execution environment. The follow
 
 Configuration provided by users is considered trusted. This includes adapter implementations, client registrations, policies, and all other configuration options. The library does not validate that configuration choices are secure for the user's specific deployment context.
 
+#### Outbound Network Access
+
+Applications are responsible for restricting outbound requests to destinations appropriate for their deployment, including when enabling features that fetch client-supplied URLs. These restrictions may be enforced through application, network, or proxy policy.
+
+The built-in check for special-use IP addresses is a best-effort SSRF mitigation that depends on a supported Undici dispatcher and the fetch implementation honoring the supplied dispatcher. If protection cannot be initialized, the library emits a warning and continues making requests without this check. Environment proxy dispatchers and other unsupported dispatchers require destination restrictions enforced through application, network, or proxy policy. See the [`fetch` documentation](docs/README.md#fetch) for configuration requirements and limitations.
+
 #### Storage Adapter
 
 The storage adapter (for persisting tokens, sessions, grants, etc.) is user-provided code and is considered trusted. The security of stored data depends on the adapter implementation and the underlying storage system chosen by the user.

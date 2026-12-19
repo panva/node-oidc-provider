@@ -17,9 +17,60 @@ const node = process.execPath;
 
 // Runs a script in a fresh node process with no prior undici import.
 // The script must write a single JSON line to stdout.
-async function freshNode(script) {
-  const { stdout } = await execFileAsync(node, ['--input-type=module', '-e', script]);
+async function freshNode(script, options) {
+  const { stdout } = await execFileAsync(node, ['--input-type=module', '-e', script], options);
   return JSON.parse(stdout);
+}
+
+// Observe the configured fetch callback without making any network requests.
+async function fetchConfiguration(setup = '', options) {
+  return freshNode(`
+    import fetchRequest from './lib/helpers/fetch_request.js';
+    import { setReader } from './lib/helpers/weak_cache.js';
+
+    Response;
+    ${setup}
+
+    const globalDispatcher = () => globalThis[Symbol.for('undici.globalDispatcher.2')]
+      ?? globalThis[Symbol.for('undici.globalDispatcher.1')];
+    const originalDispatcher = globalDispatcher();
+    const warnings = [];
+    console.warn = (message) => warnings.push(message);
+    const requests = [];
+    setReader(() => ({
+      configuration: {
+        async fetch(url, options) {
+          requests.push({ url, options });
+          return new Response(null, { status: 204 });
+        },
+      },
+    }));
+
+    const provider = {};
+    const statuses = [];
+    for (let i = 0; i < 2; i++) {
+      const response = await fetchRequest(provider, 'https://example.com/metadata', {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+      });
+      statuses.push(response.status);
+    }
+    const { dispatcher, headers, signal } = requests[0].options;
+    console.log(JSON.stringify({
+      statuses,
+      warnings,
+      fetchCalls: requests.length,
+      dispatcherName: dispatcher?.constructor.name ?? null,
+      connectListeners: dispatcher?.listenerCount('connect') ?? 0,
+      reusedDispatcher: dispatcher === requests[1].options.dispatcher,
+      globalUnchanged: originalDispatcher === globalDispatcher(),
+      accept: headers.get('accept'),
+      userAgent: headers.get('user-agent'),
+      hasSignal: signal instanceof AbortSignal,
+    }));
+    await dispatcher?.close();
+    await originalDispatcher.close();
+  `, options);
 }
 
 // Wraps a v2 undici Agent so the runtime's v1 fetch() dispatcher contract is
@@ -46,6 +97,57 @@ function isDestroyed(remoteAddress) {
 }
 
 describe('SSRF-protected dispatcher', () => {
+
+  describe('fetch configuration', () => {
+    it('reuses a protected Agent and preserves fetch options', { timeout: 3000 }, async () => {
+      const result = await fetchConfiguration();
+      assert.equal(result.dispatcherName, 'Agent');
+      assert.ok(result.connectListeners > 0);
+      assert.equal(result.reusedDispatcher, true);
+      assert.equal(result.globalUnchanged, true);
+      assert.equal(result.accept, 'application/json');
+      assert.equal(result.userAgent, '');
+      assert.equal(result.hasSignal, true);
+      assert.deepEqual(result.statuses, [204, 204]);
+      assert.deepEqual(result.warnings, []);
+    });
+
+    const warning = 'oidc-provider WARNING: failed to setup SSRF protection for fetch, outgoing requests will not be checked for special-use IP addresses';
+
+    for (const [name, setup, options] of [
+      ['EnvHttpProxyAgent', `
+        const { EnvHttpProxyAgent, setGlobalDispatcher } = await import('undici');
+        setGlobalDispatcher(new EnvHttpProxyAgent({ httpProxy: '', httpsProxy: '' }));
+      `],
+      ['a custom dispatcher', `
+        const { Dispatcher, setGlobalDispatcher } = await import('undici');
+        class CustomDispatcher extends Dispatcher {
+          async close() {}
+        }
+        setGlobalDispatcher(new CustomDispatcher());
+      `],
+      ['NODE_USE_ENV_PROXY=1', '', {
+        env: {
+          ...process.env,
+          NODE_USE_ENV_PROXY: '1',
+          HTTPS_PROXY: 'http://proxy.invalid:8080',
+          https_proxy: 'http://proxy.invalid:8080',
+        },
+      }],
+    ]) {
+      it(`warns once and continues without protection with ${name}`, { timeout: 3000 }, async (t) => {
+        if (options && !process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
+          return t.skip('runtime does not support environment proxy mode');
+        }
+        const result = await fetchConfiguration(setup, options);
+        assert.deepEqual(result.warnings, [warning]);
+        assert.equal(result.dispatcherName, null);
+        assert.equal(result.globalUnchanged, true);
+        assert.equal(result.fetchCalls, 2);
+        assert.deepEqual(result.statuses, [204, 204]);
+      });
+    }
+  });
 
   // These guard tests run in fresh subprocesses so no prior undici import
   // contaminates the global state. They verify the exact internals the
