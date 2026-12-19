@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [9.16.2](https://github.com/panva/node-oidc-provider/compare/v9.16.1...v9.16.2) (2026-12-19)
+
+
+### Refactor
+
+* warn on unsupported global dispatchers ([d22970a](https://github.com/panva/node-oidc-provider/commit/d22970a90c0c6dcccee5e42178e2fd91c406c2de))
+
 ## [9.16.1](https://github.com/panva/node-oidc-provider/compare/v9.16.0...v9.16.1) (2026-12-07)
 
 ### Fixes
