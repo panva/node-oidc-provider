@@ -545,15 +545,17 @@ koaApp.use(mount("/oidc", provider));
 
 ## Trusting TLS offloading proxies
 
-Having a TLS offloading proxy in front of Node.js running oidc-provider is
-the norm. To let your downstream application know of the original protocol and
-ip you have to tell your app to trust `x-forwarded-proto` and `x-forwarded-for`
-headers commonly set by those proxies (as with any express/koa application).
-This is needed for the authorization server responses to be correct (e.g. to have the right
-https URL endpoints and keeping the right (secure) protocol).
+When a proxy terminates HTTPS and forwards HTTP to Node.js, oidc-provider needs
+the original protocol, public host, and client IP address. These are used to
+construct endpoint URLs, set secure cookies, and determine the client IP address.
 
-Depending on your setup you should do the following in your downstream
-application code
+oidc-provider derives endpoint URLs in the request context from the effective
+public request URL to support application mount paths and endpoint aliases served
+on explicitly supported public hosts. The hosting application or proxy is
+responsible for validating that URL before the request reaches oidc-provider.
+
+Enable proxy trust on the application that creates the request context, according
+to how oidc-provider is mounted:
 
 | setup                                             | example                   |
 | ------------------------------------------------- | ------------------------- |
@@ -564,23 +566,52 @@ application code
 | oidc-provider mounted to a `hapi` application     | `provider.proxy = true`   |
 | oidc-provider mounted to a `nest` application     | `provider.proxy = true`   |
 
-It is also necessary that the web server doing the offloading also passes
-those headers to the downstream application. Here is a common configuration
-for Nginx (assuming that the downstream application is listening on
-127.0.0.1:8009). Your configuration may vary, please consult your web server
-documentation for details.
+With proxy trust enabled, the application trusts `X-Forwarded-Proto`,
+`X-Forwarded-Host`, and `X-Forwarded-For`. The proxy must overwrite these headers
+so that values supplied by clients cannot reach the application unchanged. It
+must also reject requests for unexpected public hostnames.
 
-```
-location / {
-  proxy_set_header Host $host;
-  proxy_set_header X-Real-IP $remote_addr;
-  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-  proxy_set_header X-Forwarded-Proto $scheme;
+The Node.js listener must only be accessible through trusted proxies. Bind it to
+`127.0.0.1` when the proxy runs on the same host, or restrict access using your
+network configuration when it runs elsewhere. Setting `proxy = true` does not
+restrict which connections the application trusts.
 
-  proxy_pass http://127.0.0.1:8009;
-  proxy_redirect off;
+The following nginx example assumes a single public-facing proxy serving
+`https://op.example.com` and a Node.js listener bound to `127.0.0.1:8009`.
+Replace the hostname and TLS certificate paths with your deployment's values.
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name op.example.com;
+
+  ssl_certificate /path/to/fullchain.pem;
+  ssl_certificate_key /path/to/privkey.pem;
+
+  if ($host != op.example.com) {
+    return 421;
+  }
+
+  location / {
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_pass http://127.0.0.1:8009;
+    proxy_redirect off;
+  }
 }
 ```
+
+The explicit hostname check rejects unexpected hosts even when this is nginx's
+[default server](https://nginx.org/en/docs/http/request_processing.html).
+The [`proxy_set_header` directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+overwrite incoming forwarding headers. This example replaces `X-Forwarded-For`
+with the connecting client's address because nginx is the only proxy. Deployments
+with multiple proxies must configure which hops are trusted and how forwarding
+headers are set at each hop.
 
 ## Configuration options
 

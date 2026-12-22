@@ -46,6 +46,18 @@ The library assumes it is running in a trusted execution environment. The follow
 
 Configuration provided by users is considered trusted. This includes adapter implementations, client registrations, policies, and all other configuration options. The library does not validate that configuration choices are secure for the user's specific deployment context.
 
+#### Inbound HTTP Requests and Reverse Proxies
+
+Applications are responsible for restricting incoming requests to the public schemes and authorities (hostnames and ports) their deployment intends to serve, including any endpoint aliases.
+
+The library derives endpoint URLs in the request context from the effective public request URL to support different deployment topologies, including reverse proxies, application mount paths, and endpoint aliases served on explicitly supported public hosts. It assumes the hosting application or ingress has already validated the public scheme and authority. The configured issuer identifier establishes the provider's protocol identity; it does not configure HTTP virtual-host routing or restrict accepted request authorities.
+
+Unexpected authorities must be rejected before requests reach oidc-provider, whether they are supplied through the `Host` header, HTTP/2 `:authority`, or an absolute-form request target. This requirement also applies when Node.js terminates TLS directly. A TLS certificate or binding the listener to a particular address and port does not itself enforce the HTTP request authority.
+
+When proxy trust is enabled through `provider.proxy = true` or the hosting Koa application, the library trusts `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For`. The backend must only accept connections from trusted proxies. Those proxies must overwrite or remove forwarding headers supplied by untrusted clients and derive forwarded values from validated request and connection information. Deployments with multiple proxies must establish this trust boundary at each hop.
+
+See [Trusting TLS offloading proxies](docs/README.md#trusting-tls-offloading-proxies) for deployment requirements and an nginx example.
+
 #### Outbound Network Access
 
 Applications are responsible for restricting outbound requests to destinations appropriate for their deployment, including when enabling features that fetch client-supplied URLs. These restrictions may be enforced through application, network, or proxy policy.
@@ -62,7 +74,7 @@ This library delegates cryptographic operations to underlying libraries. Any res
 
 ### Security Guarantees
 
-This library aims to provide the following security guarantees:
+This library aims to provide the following security guarantees when the trust assumptions above are met:
 
 - **Specification compliance**: Correct implementation of OAuth 2.0, OpenID Connect, and related specifications (including FAPI 1.0/2.0, CIBA), validated through OpenID Foundation conformance testing.
 - **Secure defaults**: The library ships with secure default settings that follow current best practices.
@@ -103,5 +115,6 @@ The following are explicitly **not** considered vulnerabilities in this library:
 - **Supply chain attacks on dependencies** ([CWE-1357](https://cwe.mitre.org/data/definitions/1357.html)): This library has dependencies. Supply chain compromises of dependencies are not considered vulnerabilities in this library.
 - **Denial of service via resource exhaustion** ([CWE-400](https://cwe.mitre.org/data/definitions/400.html)): While the library validates inputs, it does not implement resource limits. Applications should implement their own rate limiting and resource management.
 - **Misconfiguration**: Security issues arising from insecure configuration choices (e.g., weak policies, insecure client settings) are the user's responsibility.
+- **HTTP authority and proxy misconfiguration**: Attacks that require accepting requests for unintended public authorities, trusting forwarding headers from untrusted peers, or allowing clients to bypass a trusted proxy are deployment issues. This exclusion does not apply to protocol validation failures reproducible when the documented [request authority and proxy trust requirements](#inbound-http-requests-and-reverse-proxies) are met.
 - **Insecure adapter implementations**: Security issues in user-provided storage adapters are the user's responsibility.
 - **Development-only features**: Bugs or issues in features explicitly documented as development-only (e.g., `features.devInteractions`, the built-in development-only signing keys used when no `jwks` is configured, the in-memory adapter) are not considered vulnerabilities. These features are intended solely for development and demonstration purposes and must not be used in production deployments.
