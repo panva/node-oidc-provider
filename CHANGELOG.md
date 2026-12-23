@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [9.16.3](https://github.com/panva/node-oidc-provider/compare/v9.16.2...v9.16.3) (2026-12-23)
+
+### Fixes
+
+* disable outgoing fetch redirects by default ([2ac41ca](https://github.com/panva/node-oidc-provider/commit/2ac41ca58f28b672595d8bd21c65f188eed56b51)), closes [#1476](https://github.com/panva/node-oidc-provider/issues/1476)
+
+### Documentation
+
+* clarify TLS offloading proxy configuration guidance ([e4fa631](https://github.com/panva/node-oidc-provider/commit/e4fa631faccb63e9b159f9000545213f8fa860ab))
+
 ## [9.16.2](https://github.com/panva/node-oidc-provider/compare/v9.16.1...v9.16.2) (2026-12-19)
 
 
