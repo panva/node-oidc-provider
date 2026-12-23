@@ -9,6 +9,7 @@ import epochTime from '../../lib/helpers/epoch_time.js';
 import withTimeout from '../with_timeout.js';
 import bootstrap, { assertNoPendingInterceptors, mock } from '../test_helper.js';
 import initializeClients from '../../lib/helpers/initialize_clients.js';
+import instance from '../../lib/helpers/weak_cache.js';
 
 const sinon = createSandbox();
 
@@ -61,6 +62,40 @@ describe('client keystore refresh', () => {
     ]);
 
     assert.notEqual(client.asymmetricKeyStore.selectForSign({ kty: 'EC' }).length, 0);
+  });
+
+  it('does not follow jwks_uri redirects', { timeout: 3000 }, async () => {
+    setResponse({ keys }, 302, { location: '/redirected-jwks' });
+
+    const client = await fixture.provider.Client.find('client');
+    sinon.stub(client.asymmetricKeyStore, 'fresh').returns(false);
+
+    await assert.rejects(client.asymmetricKeyStore.refresh(), (err) => {
+      assert.equal(err.message, 'invalid_client_metadata');
+      assert.equal(err.cause.message, 'unexpected jwks_uri response status code, expected 200 OK, got 302 Found');
+      assert.equal(err.cause.cause.status, 302);
+      return true;
+    });
+  });
+
+  it('allows a custom fetch configuration to follow jwks_uri redirects', { timeout: 3000 }, async () => {
+    setResponse({ keys }, 302, { location: '/redirected-jwks' });
+    mock('https://client.example.com')
+      .intercept({ path: '/redirected-jwks' })
+      .reply(200, JSON.stringify({ keys }));
+
+    const { configuration } = instance(fixture.provider);
+    const fetch = configuration.fetch;
+    sinon.stub(configuration, 'fetch').callsFake((url, options) => {
+      options.redirect = 'follow';
+      return fetch(url, options);
+    });
+
+    const client = await fixture.provider.Client.find('client');
+    sinon.stub(client.asymmetricKeyStore, 'fresh').returns(false);
+    await client.asymmetricKeyStore.refresh();
+
+    assert.equal(client.asymmetricKeyStore.selectForSign({ kty: 'EC' }).length, 1);
   });
 
   it('fails when private keys are encountered (and does only one request concurrently)', { timeout: 3000 }, async () => {

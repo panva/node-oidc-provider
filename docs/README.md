@@ -4469,6 +4469,7 @@ Specifies a function that shall be invoked whenever the authorization server nee
 
 Before each invocation the authorization server sets the following fetch options:
 - `signal` to `AbortSignal.timeout(2500)`
+- `redirect` to `'manual'` so HTTP redirects are not followed
 - `headers` to a new `Headers` instance with the `user-agent` header set to an empty string in order to remove the default one
 - `dispatcher`, when the built-in SSRF protection can be initialized, to a custom `undici.Agent` that rejects connections to private, loopback, and other non-globally-routable IP addresses, helping mitigate Server-Side Request Forgery (SSRF)
 
