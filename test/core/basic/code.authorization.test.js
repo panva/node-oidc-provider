@@ -175,6 +175,17 @@ describe('BASIC code', () => {
         ((actual) => { assert.ok('error_detail' in Object(actual)); assert.equal(actual.error_detail, 'authorization request resolved without requesting interactions but no account id was resolved'); })(spy.args[0][1]);
       });
 
+      it('denies access when the session account is missing and no interactions are requested', { timeout: 3000 }, async () => {
+        await fixture3.login({ accountId: 'notfound' });
+        const auth = new fixture3.AuthorizationRequest({ response_type, scope });
+
+        return fixture3.wrap({ route, verb, auth })
+          .expect(303)
+          .expect(auth.validateClientLocation)
+          .expect(auth.validateState)
+          .expect(auth.validateError('access_denied'));
+      });
+
       it('no scope was resolved and no interactions requested', { timeout: 3000 }, async () => {
         await fixture3.login();
         const spy = sinon.spy();
@@ -216,6 +227,27 @@ describe('BASIC code', () => {
           .expect(303)
           .expect(auth.validateInteractionRedirect)
           .expect(auth.validateInteraction('login', 'no_session'));
+      });
+
+      it('requests login when the session account no longer exists', { timeout: 3000 }, () => {
+        fixture4.getSession().accountId = 'notfound';
+        const auth = new fixture4.AuthorizationRequest({ response_type, scope });
+
+        return fixture4.wrap({ route, verb, auth })
+          .expect(303)
+          .expect(auth.validateInteractionRedirect)
+          .expect(auth.validateInteraction('login', 'no_session'));
+      });
+
+      it('returns login_required for prompt=none when the session account no longer exists', { timeout: 3000 }, () => {
+        fixture4.getSession().accountId = 'notfound';
+        const auth = new fixture4.AuthorizationRequest({ response_type, scope, prompt: 'none' });
+
+        return fixture4.wrap({ route, verb, auth })
+          .expect(303)
+          .expect(auth.validateClientLocation)
+          .expect(auth.validateState)
+          .expect(auth.validateError('login_required'));
       });
 
       it('additional scopes are requested', { timeout: 3000 }, () => {

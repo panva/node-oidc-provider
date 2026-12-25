@@ -454,6 +454,19 @@ describe('resume after consent', () => {
   describe('login results', () => {
     const fixture10 = Object.create(fixture8);
 
+    it('denies access when the submitted login account cannot be found', { timeout: 3000 }, async () => {
+      const auth = new fixture10.AuthorizationRequest({ response_type: 'code', scope: 'openid' });
+      const accountId = 'notfound';
+      await setup.call(fixture10, auth, { login: { accountId } }, { accountId });
+
+      return fixture10.agent.get('/auth/resume')
+        .expect(303)
+        .expect(auth.validateClientLocation)
+        .expect(auth.validateState)
+        .expect(auth.validatePresence(['error', 'state']))
+        .expect(auth.validateError('access_denied'));
+    });
+
     it('should process newly established permanent sessions (default)', { timeout: 3000 }, async () => {
       sinon.stub(fixture10.provider.Grant.prototype, 'getOIDCScope').returns('openid');
       const auth = new fixture10.AuthorizationRequest({

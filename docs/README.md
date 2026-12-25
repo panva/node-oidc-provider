@@ -4603,7 +4603,7 @@ new Prompt(
 
   new Check('no_session', 'End-User authentication is required', (ctx) => {
     const { oidc } = ctx;
-    if (oidc.session.accountId) {
+    if (oidc.account) {
       return Check.NO_NEED_TO_PROMPT;
     }
 
