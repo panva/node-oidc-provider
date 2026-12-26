@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [9.16.4](https://github.com/panva/node-oidc-provider/compare/v9.16.3...v9.16.4) (2026-12-26)
+
+### Refactor
+
+* handle missing session accounts during authorization ([025bb04](https://github.com/panva/node-oidc-provider/commit/025bb047b954d9cf332993ccc7cdb0929934a08c)), closes [#1478](https://github.com/panva/node-oidc-provider/issues/1478) [#1251](https://github.com/panva/node-oidc-provider/issues/1251)
+
 ## [9.16.3](https://github.com/panva/node-oidc-provider/compare/v9.16.2...v9.16.3) (2026-12-23)
 
 ### Fixes
